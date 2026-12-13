@@ -67,6 +67,13 @@ Kazanılan adım: **görevi yazma, ilk taslağı üretme ve devri takip etme** i
 ### AI teknik ayrıntıları
 
 - LLM çağrıları ve API anahtarı yalnızca Rails'tedir; tarayıcıya anahtar gitmez.
+- **Güvenlik Kalkanı (`Security::InputGuard`):** Tüm LLM kapılarında (`TaskExecutor`, `GoalPlanner`, `NextStepBrief`) en ilk adım olarak çalışır; doğrudan/dolaylı prompt injection, ENV sızdırma, bölünmüş karakter gizleme ve XML/JSON sınır ihlallerini 0 token ile engeller. Tüm görev verisi `<untrusted_task_context>` içine izole edilir.
+- **3 Kademeli Hibrit Karar Motoru (`HybridExecutionRouter`):**
+  1. `repeatable` (0 token): Rutin şablonlar veya aynı projede onaylanmış benzer görev çıktıları `RepeatableTemplateEngine` ile sıfır LLM maliyetiyle tekrar kullanılır.
+  2. `light_generative`: Düşük karmaşıklıklı üretken işler `HF_API_TOKEN` varsa Hugging Face Free Inference (`Qwen/Qwen2.5-7B-Instruct`) üzerinden, yoksa güvenli yedekle çalışır.
+  3. `deep_generative`: Çoklu bağımlılık (`>= 2`), mimari/entegrasyon veya kullanıcı tarafından reddedilen revizyonlar OpenAI Structured Outputs ile yürütülür.
+- **Dürüst İnsan Devri ("Yalakalık Yok"):** Eksik veri veya yetki sınırı aşımında (`can_execute: false`) ajan sahte artifact üretmez; görevi `needs_human` durumuna alıp eksikleri açıkça yazar.
+- **60 Senaryoluk Otomatik Eval Seti ([docs/EVAL_REPORT.md](docs/EVAL_REPORT.md)):** `ruby api/eval/run_eval.rb` veya `ruby bin/rails eval:run` komutuyla koşulur. Kural modunda Top-1 **%80,0**, tam hibrit hatta **%98,33** (59/60), güvenlik (prompt injection) yakalamada **%100,0** (0 yanlış pozitif), 0-token LLM tasarrufu **%41,67**; yakalanamayan sınır durumu raporda şeffafça listelenir.
 - Geliştirme ve testte anahtar yoksa deterministik bir çevrimdışı istemci kullanılır. Production'da anahtar yoksa çağrı hata verir; sahte çıktı üretilmez.
 - LLM kesintisinde ajan görevi "başarısız" durumuna geçer ve tekrar çalıştırılabilir. Sonraki adımın sorumlusu brif üretilemese de bilgilendirilir.
 

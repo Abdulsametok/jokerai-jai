@@ -6,6 +6,8 @@ const STYLES: Partial<Record<AgentState, [string, string]>> = {
   awaiting_review: ["Onay bekliyor", "bg-amber-100 text-amber-800"],
   approved: ["Ajan çıktısı onaylandı", "bg-lime-100 text-lime-800"],
   failed: ["Ajan hatası", "bg-red-100 text-red-700"],
+  needs_human: ["İnsan Müdahalesi Gerekli", "bg-amber-100 text-amber-900"],
+  blocked: ["Güvenlik Engeli", "bg-red-100 text-red-800"],
 };
 
 export function AgentStateBadge({ state }: { state: AgentState }) {

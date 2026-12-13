@@ -85,7 +85,8 @@ module ApiJson
       creator: user(task.creator),
       subtasks: task.subtasks.includes(:assignee, :artifacts, :subtasks).map { |t| task(t) },
       comments: task.comments.includes(:author).map { |c| comment(c) },
-      artifacts: task.artifacts.map { |a| artifact(a) },
+      artifacts: task.artifacts.includes(:reviewed_by, :agent_run).map { |a| artifact(a) },
+      latest_agent_run: agent_run(task.agent_runs.order(:id).last),
       activities: task.activities.includes(:actor).order(created_at: :desc).limit(30).map { |a| activity(a) }
     )
   end
@@ -138,7 +139,28 @@ module ApiJson
       feedback: artifact.feedback,
       reviewed_by: user(artifact.reviewed_by),
       reviewed_at: artifact.reviewed_at,
+      execution_mode: artifact.agent_run&.execution_mode,
       created_at: artifact.created_at
+    }
+  end
+
+  def agent_run(run)
+    return nil unless run
+
+    {
+      id: run.id,
+      kind: run.kind,
+      model: run.model,
+      status: run.status,
+      execution_mode: run.execution_mode,
+      decision_reason: run.decision_reason,
+      confidence_score: run.confidence_score,
+      tokens_in: run.tokens_in.to_i,
+      tokens_out: run.tokens_out.to_i,
+      cost_usd: run.cost_usd.to_f,
+      duration_ms: run.duration_ms.to_i,
+      latency_ms: run.duration_ms.to_i,
+      created_at: run.created_at
     }
   end
 

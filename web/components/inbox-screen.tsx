@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { AtSign, Bot, CheckCircle2, MessageSquare, Sparkles, UserPlus } from "lucide-react";
+import { AtSign, Bot, CheckCircle2, Hand, MessageSquare, ShieldAlert, Sparkles, UserPlus } from "lucide-react";
 import { api } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
 import type { Notification } from "@/lib/types";
@@ -18,6 +18,8 @@ const ICONS: Record<string, typeof AtSign> = {
   approval_requested: Bot,
   agent_done: Bot,
   next_step: Sparkles,
+  agent_blocked: ShieldAlert,
+  human_handoff: Hand,
 };
 
 export function InboxScreen() {

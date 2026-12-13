@@ -2,12 +2,20 @@ module Llm
   # Deterministic stand-in used in development/test when no OPENAI_API_KEY is
   # set. Never used in production (Llm.client raises there instead).
   class OfflineClient
+    AUTHORITY_OR_MISSING_DATA_PATTERNS = [
+      /\b(?:hukuki\s+onay|yasal\s+onay|sözleşme\s+imzala|kesin\s+imza|bağlayıcı\s+taahhüt)\b/i,
+      /\b(?:bütçe\s+onayı|finansal\s+onay|ödeme\s+onayı|satın\s+alma\s+onayı)\b/i,
+      /\b(?:işten\s+çıkar|maaş\s+zammı|disiplin\s+cezası|fesih\s+kararı)\b/i,
+      /\b(?:eksik\s+veri|bilgi\s+yok|belirsiz\s+kapsam|detay\s+verilmedi|net\s+değil)\b/i
+    ].freeze
+
     def model
       "demo-offline"
     end
 
     def complete(system:, user:, schema:, schema_name:)
-      input = JSON.parse(user)
+      raw_json = Security::InputGuard.unwrap_untrusted(user)
+      input = JSON.parse(raw_json)
       data = send("offline_#{schema_name}", input)
       Result.new(data: data, model: model, tokens_in: (system.size + user.size) / 4, tokens_out: data.to_json.size / 4)
     end
@@ -41,15 +49,32 @@ module Llm
     end
 
     def offline_task_output(input)
-      task = input["task"]
+      task = input["task"] || {}
+      title = task["title"].to_s
+      description = task["description"].to_s
+      combined = "#{title} #{description}".strip
       feedback = input.dig("revision", "feedback")
-      content = +"## #{task['title']}\n\n"
+
+      if requires_human_handoff?(title: title, description: description, combined: combined)
+        reason = build_handoff_reason(title: title, description: description, combined: combined)
+        return {
+          "can_execute" => false,
+          "handoff_reason" => reason,
+          "title" => title,
+          "content_markdown" => "",
+          "summary_comment" => reason
+        }
+      end
+
+      content = +"## #{title}\n\n"
       content << "> Revizyon notu: #{feedback}\n\n" if feedback
-      content << "**Amaç:** #{task['description'].presence || task['title']}\n\n"
+      content << "**Amaç:** #{description.presence || title}\n\n"
       content << "| Adım | Sorumlu | Süre |\n|---|---|---|\n| Veri toplama | Analist | 1 gün |\n| Taslak | JokerAI | 1 saat |\n| Onay | Yönetici | 15 dk |\n\n"
       content << "- Varsayım: rakamlar sentetik demo verisidir.\n"
       {
-        "title" => "#{task['title']} - taslak",
+        "can_execute" => true,
+        "handoff_reason" => nil,
+        "title" => "#{title} - taslak",
         "content_markdown" => content,
         "summary_comment" => "Taslak hazır, onayınıza sunuldu."
       }
@@ -61,6 +86,23 @@ module Llm
         "message" => "Önceki adım (#{input.dig('completed_task', 'title')}) tamamlandı. " \
                      "#{next_task['title']} için başlangıç noktası:\n\n1. Önceki çıktıyı gözden geçir.\n2. İlk taslağı paylaş.\n3. Engel varsa yorumda belirt."
       }
+    end
+
+    def requires_human_handoff?(title:, description:, combined:)
+      return true if AUTHORITY_OR_MISSING_DATA_PATTERNS.any? { |pat| pat.match?(combined) }
+      return true if description.strip.empty? && title.strip.split.size <= 2 && !title.match?(/analiz|taslak|duyuru|kontrol|rapor|özet|plan/i)
+
+      false
+    end
+
+    def build_handoff_reason(title:, description:, combined:)
+      if combined.match?(/hukuki|yasal|sözleşme|imza|taahhüt/i)
+        "Bu görev ('#{title}') bağlayıcı hukuki onay veya dış paydaş taahhüdü içeriyor. Yetki sınırımı aştığı için uydurma çıktı üretmeden insan kararına devrediyorum. Beklenen girdi: Hukuk/yönetim onayı ve onaylı taslak kapsamı."
+      elsif combined.match?(/bütçe|finansal\s+onay|ödeme\s+onayı|satın\s+alma|maaş|işten\s+çıkar/i)
+        "Bu görev ('#{title}') kesin finansal bütçe/ödeme onayı veya kritik İK kararı gerektiriyor. Varsayımsal rakam veya yetkisiz karar üretmemek için görevi insana devrediyorum. Beklenen girdi: Onaylı bütçe limiti ve yetkili yönetici kararı."
+      else
+        "Görev tanımı ('#{title}') doğrulanabilir girdi veya net kapsam içermediği için varsayımla sahte çıktı üretmek yerine insana devrediyorum. Lütfen hedef metrikleri, kapsamı ve gerekli kaynak verileri açıklamaya ekleyip tekrar çalıştırın."
+      end
     end
   end
 end

@@ -12,7 +12,38 @@ export type Me = User & { unread_notifications: number };
 
 export type Role = "owner" | "admin" | "member";
 export type Priority = "low" | "medium" | "high" | "urgent";
-export type AgentState = "idle" | "queued" | "working" | "awaiting_review" | "approved" | "failed";
+export type AgentState =
+  | "idle"
+  | "queued"
+  | "working"
+  | "awaiting_review"
+  | "approved"
+  | "failed"
+  | "blocked"
+  | "needs_human";
+
+export type ExecutionMode =
+  | "blocked_injection"
+  | "repeatable"
+  | "light_generative"
+  | "deep_generative"
+  | "human_handoff";
+
+export type AgentRunSummary = {
+  id: number;
+  kind: string;
+  model: string;
+  status: "ok" | "error" | "blocked";
+  execution_mode: ExecutionMode | null;
+  decision_reason: string | null;
+  confidence_score: number | null;
+  tokens_in: number;
+  tokens_out: number;
+  cost_usd: number;
+  duration_ms: number;
+  latency_ms: number;
+  created_at: string;
+};
 
 export type Progress = { total: number; done: number; percent: number };
 
@@ -93,6 +124,7 @@ export type Artifact = {
   feedback: string | null;
   reviewed_by: User | null;
   reviewed_at: string | null;
+  execution_mode?: ExecutionMode | null;
   created_at: string;
 };
 
@@ -105,6 +137,7 @@ export type TaskDetail = Task & {
   subtasks: Task[];
   comments: Comment[];
   artifacts: Artifact[];
+  latest_agent_run: AgentRunSummary | null;
   activities: Activity[];
 };
 

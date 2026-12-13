@@ -33,6 +33,9 @@ Rails.application.routes.draw do
     end
 
     get "ai/usage" => "ai_usage#show"
+    get "ai/eval" => "ai_eval#show"
+    post "ai/eval/run" => "ai_eval#run"
+    post "ai/simulate" => "ai_eval#simulate"
 
     get "my_tasks" => "my_tasks#index"
 

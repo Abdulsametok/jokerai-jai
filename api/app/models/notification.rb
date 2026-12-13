@@ -1,5 +1,5 @@
 class Notification < ApplicationRecord
-  KINDS = %w[assigned mentioned commented completed approval_requested agent_done next_step].freeze
+  KINDS = %w[assigned mentioned commented completed approval_requested agent_done next_step agent_blocked human_handoff].freeze
 
   belongs_to :user
   belongs_to :actor, class_name: "User", optional: true

@@ -1,7 +1,7 @@
 class Task < ApplicationRecord
   PRIORITIES = %w[low medium high urgent].freeze
   AGENT_KINDS = %w[content analysis draft integration checklist].freeze
-  AGENT_STATES = %w[idle queued working awaiting_review approved failed].freeze
+  AGENT_STATES = %w[idle queued working awaiting_review approved failed blocked needs_human].freeze
 
   belongs_to :project
   belongs_to :section, optional: true
@@ -14,6 +14,7 @@ class Task < ApplicationRecord
   has_many :dependents, class_name: "Task", foreign_key: :depends_on_id, dependent: :nullify, inverse_of: :depends_on
   has_many :comments, -> { order(:created_at) }, dependent: :destroy
   has_many :artifacts, -> { order(:version) }, dependent: :destroy
+  has_many :agent_runs, -> { order(:id) }, dependent: :nullify
   has_many :activities, dependent: :destroy
 
   validates :title, presence: true, length: { maximum: 200 }
@@ -37,6 +38,10 @@ class Task < ApplicationRecord
 
   def latest_artifact
     artifacts.max_by(&:version)
+  end
+
+  def latest_agent_run
+    agent_runs.max_by(&:id)
   end
 
   # Board and completion stay in sync: done column <=> completed.

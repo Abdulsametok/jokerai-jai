@@ -1,6 +1,8 @@
 # State machine for agent work on a task:
 #   idle -> queued -> working -> awaiting_review -> approved (task completed)
-#                                     \-> rejected with feedback -> queued (new version)
+#                        |           \-> rejected with feedback -> queued (new version)
+#                        +-> blocked (security shield triggered, 0 tokens)
+#                        +-> needs_human (honest handoff: missing context or authority limit)
 # Completing any task hands the next step a "usable pass" (NextStepJob).
 module AgentPipeline
   module_function
@@ -12,9 +14,53 @@ module AgentPipeline
   end
 
   def execute!(task, revision_of: nil)
+    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     task.update!(agent_state: "working")
-    data, run = TaskExecutor.new(task, revision_of: revision_of).call
 
+    comments = task.comments.to_a
+    dependency_artifacts = TaskExecutor.collect_dependency_artifacts(task)
+
+    # GATE 1 (ALWAYS FIRST — NO SHORT-CIRCUIT): Multi-layer prompt injection scan.
+    guard = Security::InputGuard.scan(
+      task: task,
+      comments: comments,
+      dependency_artifacts: dependency_artifacts,
+      revision_feedback: revision_of&.feedback
+    )
+    if guard.blocked?
+      record_blocked_execution!(task, guard, revision_of: revision_of, started: started)
+      return
+    end
+
+    # GATE 2: 3-tier hybrid decision router (repeatable vs light vs deep generative).
+    decision = HybridExecutionRouter.decide(
+      task: task,
+      comments: comments,
+      dependency_artifacts: dependency_artifacts,
+      revision_of: revision_of
+    )
+
+    # GATE 3: Execute via chosen engine.
+    data, run =
+      if decision.mode == "repeatable"
+        RepeatableTemplateEngine.new(task, decision: decision).call
+      else
+        TaskExecutor.new(
+          task,
+          revision_of: revision_of,
+          decision: decision,
+          comments: comments,
+          dependency_artifacts: dependency_artifacts
+        ).call
+      end
+
+    # GATE 4: Honest agent & human handoff ("anti-sycophancy") check.
+    if data["can_execute"] == false
+      record_human_handoff!(task, run, data)
+      return
+    end
+
+    # GATE 5: Normal artifact delivery & reviewer notification.
     Task.transaction do
       task.artifacts.where(status: "pending_review").update_all(status: "superseded")
       version = (task.artifacts.maximum(:version) || 0) + 1
@@ -26,13 +72,74 @@ module AgentPipeline
       task.move_to!(review, 0) if review && task.parent_id.nil? && task.section_id != review.id
       task.update!(agent_state: "awaiting_review")
       task.comments.create!(by_agent: true, body: data["summary_comment"]) if data["summary_comment"].present?
-      Activity.log!(project: task.project, task: task, action: "artifact_generated", data: { version: version })
+      Activity.log!(
+        project: task.project, task: task, action: "artifact_generated",
+        data: { version: version, execution_mode: run&.execution_mode }
+      )
       notify_reviewers(task)
     end
+  rescue Security::InputGuard::InjectionDetected => e
+    record_blocked_execution!(task, e.result, revision_of: revision_of, started: started)
   rescue StandardError => e
     Rails.logger.error("[AgentPipeline] task #{task.id} failed: #{e.class} #{e.message}")
     task.update_columns(agent_state: "failed", updated_at: Time.current)
     Activity.log!(project: task.project, task: task, action: "agent_failed", data: { error: e.message.first(200) })
+  end
+
+  def record_blocked_execution!(task, guard_result, revision_of: nil, started: nil)
+    duration_ms = started ? ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - started) * 1000).round : 0
+    reason = "Güvenlik Kalkanı: #{guard_result.reason}"
+
+    Task.transaction do
+      AgentRun.create!(
+        kind: revision_of ? "revise" : "execute",
+        model: "security-guard",
+        tokens_in: 0,
+        tokens_out: 0,
+        cost_usd: 0.0,
+        duration_ms: duration_ms,
+        status: "blocked",
+        execution_mode: "blocked_injection",
+        decision_reason: reason,
+        confidence_score: guard_result.confidence,
+        user: task.assignee,
+        goal: task.project.goal,
+        task: task
+      )
+      task.update!(agent_state: "blocked")
+      task.comments.create!(
+        by_agent: true,
+        body: "#{Security::InputGuard::GUARD_COMMENT_PREFIX} Bu görevde güvenlik politikasına aykırı/enjeksiyon şüphesi içeren bir ifade tespit edildiği için LLM çağrısı yapılmadan işlem durduruldu.\n\nNeden: #{guard_result.reason}"
+      )
+      Activity.log!(
+        project: task.project, task: task, action: "agent_blocked",
+        data: { rule: guard_result.matched_rule, source: guard_result.source }
+      )
+      notify_managers(
+        task,
+        kind: "agent_blocked",
+        message: "Güvenlik Kalkanı '#{task.title}' görevinde şüpheli yönerge tespit etti ve yürütmeyi engelledi."
+      )
+    end
+  end
+
+  def record_human_handoff!(task, run, data)
+    reason = data["handoff_reason"].presence || data["summary_comment"].presence ||
+             "Eksik bilgi veya yetki sınırı nedeniyle görev insana devredildi."
+
+    Task.transaction do
+      run&.update!(execution_mode: "human_handoff", decision_reason: reason)
+      task.update!(agent_state: "needs_human")
+      task.comments.create!(
+        by_agent: true,
+        body: "İnsan müdahalesi gerekiyor: #{reason}"
+      )
+      Activity.log!(
+        project: task.project, task: task, action: "agent_handoff",
+        data: { reason: reason.first(200) }
+      )
+      notify_handoff(task, reason)
+    end
   end
 
   def approve!(artifact, user)
@@ -74,12 +181,15 @@ module AgentPipeline
     end
   end
 
-  # A failed brief must not block the handoff: the assignee is still told the
-  # dependency is done.
+  # A failed or blocked brief must not block the handoff: the assignee is still
+  # told the dependency is done.
   def prepare_human_step!(task, next_task)
     message =
       begin
         NextStepBrief.new(task, next_task).call
+      rescue Security::InputGuard::InjectionDetected => e
+        Rails.logger.warn("[AgentPipeline] brief for task #{next_task.id} blocked by security guard: #{e.message}")
+        nil
       rescue StandardError => e
         Rails.logger.error("[AgentPipeline] brief for task #{next_task.id} failed: #{e.class} #{e.message}")
         nil
@@ -95,10 +205,30 @@ module AgentPipeline
   end
 
   def notify_reviewers(task)
+    notify_managers(
+      task,
+      kind: "approval_requested",
+      message: "JokerAI '#{task.title}' görevini tamamladı, onayınızı bekliyor."
+    )
+  end
+
+  def notify_managers(task, kind:, message:)
     managers = task.project.project_memberships.where(role: ProjectMembership::MANAGER_ROLES).includes(:user).map(&:user)
     managers.each do |user|
-      Notification.notify!(user: user, kind: "approval_requested", task: task,
-        message: "JokerAI '#{task.title}' görevini tamamladı, onayınızı bekliyor.")
+      Notification.notify!(user: user, kind: kind, task: task, message: message)
+    end
+  end
+
+  def notify_handoff(task, reason)
+    managers = task.project.project_memberships.where(role: ProjectMembership::MANAGER_ROLES).includes(:user).map(&:user)
+    recipients = (managers + [ task.assignee ]).compact.uniq(&:id)
+    recipients.each do |user|
+      Notification.notify!(
+        user: user,
+        kind: "human_handoff",
+        task: task,
+        message: "JokerAI '#{task.title}' görevini insan kararına devretti: #{reason.first(120)}"
+      )
     end
   end
 end

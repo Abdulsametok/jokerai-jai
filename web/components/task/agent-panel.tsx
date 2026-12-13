@@ -3,10 +3,20 @@
 import { useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { Bot, Check, RotateCcw, Sparkles } from "lucide-react";
+import {
+  Bot,
+  Check,
+  Clock,
+  Cpu,
+  Hand,
+  Coins,
+  RotateCcw,
+  ShieldAlert,
+  Sparkles,
+} from "lucide-react";
 import { api } from "@/lib/api";
-import type { Artifact, TaskDetail } from "@/lib/types";
-import { AGENT_KIND_LABEL, formatDateTime } from "@/lib/format";
+import type { AgentRunSummary, Artifact, ExecutionMode, TaskDetail } from "@/lib/types";
+import { AGENT_KIND_LABEL, EXECUTION_MODE_META, formatDateTime } from "@/lib/format";
 import { Button, Spinner, cx } from "../ui";
 
 export function ArtifactContent({ content }: { content: string }) {
@@ -23,11 +33,21 @@ export function AgentPanel({ task, onChange }: { task: TaskDetail; onChange: () 
   const [busy, setBusy] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
 
-  if (!task.agent_executable && task.artifacts.length === 0) return null;
+  if (
+    !task.agent_executable &&
+    task.artifacts.length === 0 &&
+    !task.latest_agent_run &&
+    task.agent_state !== "blocked" &&
+    task.agent_state !== "needs_human"
+  ) {
+    return null;
+  }
 
   const latest = task.artifacts[task.artifacts.length - 1] as Artifact | undefined;
   const history = task.artifacts.slice(0, -1).reverse();
   const working = task.agent_state === "queued" || task.agent_state === "working";
+  const blocked = task.agent_state === "blocked";
+  const needsHuman = task.agent_state === "needs_human";
 
   async function call(path: string, body?: unknown) {
     setBusy(true);
@@ -47,7 +67,9 @@ export function AgentPanel({ task, onChange }: { task: TaskDetail; onChange: () 
         <Bot size={16} className="text-lime-400" />
         <span className="font-medium">JokerAI yürütme</span>
         {task.agent_kind && (
-          <span className="rounded bg-white/10 px-1.5 text-[11px] text-zinc-300">{AGENT_KIND_LABEL[task.agent_kind]}</span>
+          <span className="rounded bg-white/10 px-1.5 text-[11px] text-zinc-300">
+            {AGENT_KIND_LABEL[task.agent_kind]}
+          </span>
         )}
         <span className="flex-1" />
         {latest && <span className="text-[11px] text-zinc-400">v{latest.version}</span>}
@@ -56,7 +78,39 @@ export function AgentPanel({ task, onChange }: { task: TaskDetail; onChange: () 
       <div className="space-y-3 p-4">
         {working && <Spinner label="JokerAI bu görevi yürütüyor, çıktı birazdan onayına gelecek..." />}
 
-        {!working && !latest && task.agent_state !== "failed" && (
+        {!working && task.latest_agent_run && (
+          <DecisionTransparencyCard run={task.latest_agent_run} />
+        )}
+
+        {!working && blocked && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-xs text-red-800">
+            <div className="flex items-center gap-2">
+              <ShieldAlert size={15} className="shrink-0 text-red-600" />
+              <span>Şüpheli yönerge temizlendikten sonra görevi yeniden çalıştırabilirsiniz.</span>
+            </div>
+            {task.agent_executable && (
+              <Button size="sm" variant="secondary" disabled={busy} onClick={() => call(`/tasks/${task.id}/agent_run`)}>
+                <RotateCcw size={14} /> Tekrar dene
+              </Button>
+            )}
+          </div>
+        )}
+
+        {!working && needsHuman && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-900">
+            <div className="flex items-center gap-2">
+              <Hand size={15} className="shrink-0 text-amber-700" />
+              <span>Eksik bilgiyi açıklamaya veya yorumlara ekleyip ajanı tekrar çalıştırabilirsiniz.</span>
+            </div>
+            {task.agent_executable && (
+              <Button size="sm" variant="secondary" disabled={busy} onClick={() => call(`/tasks/${task.id}/agent_run`)}>
+                <RotateCcw size={14} /> Bilgileri ekledim, tekrar dene
+              </Button>
+            )}
+          </div>
+        )}
+
+        {!working && !latest && !blocked && !needsHuman && task.agent_state !== "failed" && (
           <div className="flex items-center justify-between gap-3">
             <p className="text-sm text-zinc-600">Bu görevi ajan yürütebilir. Çıktı hazır olunca onayına sunulur.</p>
             <Button variant="agent" size="sm" disabled={busy} onClick={() => call(`/tasks/${task.id}/agent_run`)}>
@@ -159,6 +213,56 @@ export function AgentPanel({ task, onChange }: { task: TaskDetail; onChange: () 
         )}
       </div>
     </section>
+  );
+}
+
+function DecisionTransparencyCard({ run }: { run: AgentRunSummary }) {
+  const mode = run.execution_mode as ExecutionMode | null;
+  const meta = mode ? EXECUTION_MODE_META[mode] : null;
+  const totalTokens = run.tokens_in + run.tokens_out;
+  const latency = run.latency_ms ?? run.duration_ms;
+  const formattedCost = run.cost_usd === 0 ? "$0.00" : `$${run.cost_usd.toFixed(run.cost_usd < 0.01 ? 5 : 4)}`;
+
+  return (
+    <div className={cx("rounded-lg border p-3 text-xs", meta ? meta.boxClass : "border-zinc-200 bg-white")}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
+          Ajan Karar &amp; Şeffaflık Kartı
+        </span>
+        {meta ? (
+          <span className={cx("rounded-full border px-2 py-0.5 text-[11px] font-semibold", meta.badgeClass)}>
+            {meta.label}
+          </span>
+        ) : (
+          <span className="rounded-full border border-zinc-200 bg-zinc-100 px-2 py-0.5 text-[11px] font-medium text-zinc-700">
+            {run.kind}
+          </span>
+        )}
+      </div>
+
+      {run.decision_reason && (
+        <div className="mt-2 rounded-md border border-black/5 bg-white/85 px-2.5 py-2 text-xs leading-relaxed text-zinc-700">
+          {run.decision_reason}
+        </div>
+      )}
+
+      <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-zinc-600">
+        <span className="inline-flex items-center gap-1" title="Gecikme süresi">
+          <Clock size={12} className="text-zinc-400" />
+          <strong className="font-medium text-zinc-800">{latency.toLocaleString("tr-TR")} ms</strong>
+        </span>
+        <span className="inline-flex items-center gap-1" title="Kullanılan model / motor">
+          <Cpu size={12} className="text-zinc-400" />
+          <code className="rounded bg-black/5 px-1 py-0.5 text-[10px] text-zinc-800">{run.model}</code>
+        </span>
+        <span className="inline-flex items-center gap-1" title="Token kullanımı ve maliyet">
+          <Coins size={12} className="text-zinc-400" />
+          <strong className="font-medium text-zinc-800">{totalTokens.toLocaleString("tr-TR")} token</strong>
+          <span className="text-zinc-400">·</span>
+          <strong className="font-medium text-zinc-800">{formattedCost}</strong>
+        </span>
+      </div>
+    </div>
   );
 }
 

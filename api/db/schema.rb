@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_10_18_020300) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_13_010000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -38,8 +38,12 @@ ActiveRecord::Schema[8.1].define(version: 2026_10_18_020300) do
     t.integer "duration_ms", default: 0, null: false
     t.string "status", default: "ok", null: false
     t.text "error"
+    t.string "execution_mode"
+    t.text "decision_reason"
+    t.float "confidence_score"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.index ["execution_mode"], name: "index_agent_runs_on_execution_mode"
     t.index ["goal_id"], name: "index_agent_runs_on_goal_id"
     t.index ["task_id"], name: "index_agent_runs_on_task_id"
     t.index ["user_id"], name: "index_agent_runs_on_user_id"

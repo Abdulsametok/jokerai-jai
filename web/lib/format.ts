@@ -1,4 +1,4 @@
-import type { Priority } from "./types";
+import type { ExecutionMode, Priority } from "./types";
 
 const dateFmt = new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "short" });
 const dateTimeFmt = new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -79,6 +79,39 @@ export const ACTIVITY_LABEL: Record<string, string> = {
   artifact_approved: "ajan çıktısını onayladı",
   artifact_rejected: "geri bildirimle reddetti",
   agent_failed: "ajan işi başarısız oldu",
+  agent_blocked: "güvenlik kalkanıyla işlemi engelledi",
+  agent_handoff: "eksik bilgi/yetki nedeniyle insana devretti",
   next_step_prepared: "sonraki adımı hazırladı",
   project_from_goal: "hedeften projeyi kurdu",
+};
+
+export const EXECUTION_MODE_META: Record<
+  ExecutionMode,
+  { label: string; badgeClass: string; boxClass: string }
+> = {
+  repeatable: {
+    label: "Tekrarlanabilir Motor (0 Token)",
+    badgeClass: "bg-emerald-100 text-emerald-800 border-emerald-200",
+    boxClass: "border-emerald-200 bg-emerald-50/60",
+  },
+  light_generative: {
+    label: "Hafif Üretim (HF Free Model)",
+    badgeClass: "bg-sky-100 text-sky-800 border-sky-200",
+    boxClass: "border-sky-200 bg-sky-50/60",
+  },
+  deep_generative: {
+    label: "Yoğun Üretim (OpenAI)",
+    badgeClass: "bg-purple-100 text-purple-800 border-purple-200",
+    boxClass: "border-purple-200 bg-purple-50/60",
+  },
+  human_handoff: {
+    label: "İnsan Devri (Yetki/Bilgi Sınırı)",
+    badgeClass: "bg-amber-100 text-amber-900 border-amber-300",
+    boxClass: "border-amber-200 bg-amber-50/70",
+  },
+  blocked_injection: {
+    label: "Güvenlik Engeli (Prompt Injection)",
+    badgeClass: "bg-red-100 text-red-800 border-red-200",
+    boxClass: "border-red-200 bg-red-50/70",
+  },
 };
