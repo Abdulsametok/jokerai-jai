@@ -2,7 +2,7 @@ module Api
   # Runtime cost and hybrid routing telemetry of the AI layer, straight from agent_runs.
   class AiUsageController < ApplicationController
     # Rough human effort each agent output replaces (minutes), for outcome-based pricing talk.
-    MINUTES_SAVED = { "plan" => 60, "execute" => 45, "revise" => 15, "next_step" => 10 }.freeze
+    MINUTES_SAVED = { "plan" => 60, "execute" => 45, "revise" => 15, "next_step" => 10, "breakdown" => 30 }.freeze
 
     def show
       runs = AgentRun.all

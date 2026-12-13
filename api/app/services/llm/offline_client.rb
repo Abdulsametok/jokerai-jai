@@ -88,6 +88,105 @@ module Llm
       }
     end
 
+    def offline_task_breakdown(input)
+      text = input["source_text"].to_s
+      team = Array(input["team"])
+      raw_items = extract_breakdown_items(text)
+
+      tasks = raw_items.each_with_index.map do |line, idx|
+        ref = "b#{idx + 1}"
+        priority =
+          if line.match?(/acil|hemen|bugün|kritik|kesinti|hata/i)
+            "urgent"
+          elsif line.match?(/önemli|öncelikli|yarın|sla|müşteri/i)
+            "high"
+          elsif line.match?(/sonra|düşük|opsiyonel/i)
+            "low"
+          else
+            "medium"
+          end
+
+        agent_exec, agent_kind, rationale = classify_executor(line)
+        effort_size, est_hours = estimate_effort(line, agent_kind)
+        assignee = pick_member_for(team, line, idx)
+
+        {
+          "ref" => ref,
+          "title" => line.gsub(/\A[-*•\d.)\s]+/, "").strip.first(90),
+          "description" => "Toplantı/talep metninden çıkarıldı: #{line.strip}",
+          "depends_on" => idx.positive? && (idx == 1 || line.match?(/sonra|ardından|onay|duyuru|kontrol|geçiş/i)) ? "b#{idx}" : nil,
+          "priority" => priority,
+          "effort_size" => effort_size,
+          "estimated_hours" => est_hours,
+          "due_in_days" => 2 + (idx * 2),
+          "assignee_id" => assignee&.dig("id"),
+          "agent_executable" => agent_exec,
+          "agent_kind" => agent_kind,
+          "executor_rationale" => rationale,
+          "subtasks" => []
+        }
+      end
+
+      agent_n = tasks.count { |t| t["agent_executable"] }
+      human_n = tasks.size - agent_n
+      {
+        "summary" => "Metin #{tasks.size} aksiyon kartına parçalandı (#{agent_n} Ajan, #{human_n} İnsan görevi).",
+        "tasks" => tasks
+      }
+    end
+
+    def extract_breakdown_items(text)
+      lines = text.split(/\r?\n/).map(&:strip).reject(&:empty?)
+      if lines.size < 3
+        lines = text.split(/(?<=[.!?])\s+|\s*;\s*/).map(&:strip).reject { |s| s.length < 8 }
+      end
+      items = lines.reject { |l| l.length < 6 }.first(7)
+      return items if items.size >= 2
+
+      [
+        "Mevcut talep ve veri kapsamı analizi",
+        "Uygulama planı ve iş takvimi taslağı",
+        "Saha hazırlığı ve yönetici onayı",
+        "Paydaş bilgilendirme duyurusu"
+      ]
+    end
+
+    def classify_executor(line)
+      if line.match?(/saha|fiziksel|kurulum|imza|sözleşme|bütçe\s+onay|satın\s+alma|pazarlık|toplantı|görüşme|tedarikçi\s+onay|hukuki/i)
+        [ false, nil, "Fiziksel saha aksiyonu, pazarlık veya nihai karar/onay insan sorumluluğu gerektirir." ]
+      elsif line.match?(/api|webhook|entegrasyon|uç\s+nokta|json|migrasyon/i)
+        [ true, "integration", "Teknik entegrasyon spesifikasyonu ajan tarafından taslak olarak üretilebilir." ]
+      elsif line.match?(/kontrol\s+listesi|checklist|doğrulama\s+listesi/i)
+        [ true, "checklist", "Standart kontrol listesi ajan tarafından sıfır token tekrarlanabilir motorla hazırlanabilir." ]
+      elsif line.match?(/duyuru|e-posta|mail|sms|bildirim|eğitim\s+notu|müşteri\s+metni/i)
+        [ true, "content", "Paydaş/müşteri iletişim metni ajan tarafından gönderime hazır taslak olarak üretilebilir." ]
+      elsif line.match?(/analiz|tahmin|rapor|metrik|veri|ölçüm|hacim|sla/i)
+        [ true, "analysis", "Veri özeti ve sayısal analiz taslağı ajan tarafından hazırlanabilir." ]
+      elsif line.match?(/plan|taslak|prosedür|akış|takvim|şablon|doküman/i)
+        [ true, "draft", "Uygulanabilir plan/prosedür taslağı ajan tarafından çıkarılabilir." ]
+      else
+        [ false, nil, "Doğrudan insan koordinasyonu ve karar alma gerektirdiği için İnsan görevi olarak etiketlendi." ]
+      end
+    end
+
+    def estimate_effort(line, agent_kind)
+      return [ "S", 1.5 ] if agent_kind == "checklist"
+      return [ "L", 8.0 ] if line.match?(/entegrasyon|mimari|migrasyon|saha|kurulum|sözleşme/i)
+      return [ "M", 4.0 ] if line.match?(/analiz|plan|tahmin|rapor|vardiya/i)
+
+      [ "S", 2.0 ]
+    end
+
+    def pick_member_for(team, line, idx)
+      return nil if team.empty?
+
+      lower = line.downcase
+      matched = team.find do |m|
+        Array(m["skills"]).any? { |sk| lower.include?(sk.to_s.downcase) }
+      end
+      matched || team.min_by { |m| [ m["open_tasks"].to_i, (team.index(m) + idx) % team.size ] }
+    end
+
     def requires_human_handoff?(title:, description:, combined:)
       return true if AUTHORITY_OR_MISSING_DATA_PATTERNS.any? { |pat| pat.match?(combined) }
       return true if description.strip.empty? && title.strip.split.size <= 2 && !title.match?(/analiz|taslak|duyuru|kontrol|rapor|özet|plan/i)

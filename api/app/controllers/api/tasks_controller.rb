@@ -1,6 +1,6 @@
 module Api
   class TasksController < ApplicationController
-    TRACKED_FIELDS = %w[title description due_on priority assignee_id depends_on_id].freeze
+    TRACKED_FIELDS = %w[title description due_on priority assignee_id depends_on_id estimated_hours effort_size].freeze
 
     def show
       task = find_task!(params[:id])
@@ -67,7 +67,7 @@ module Api
     def task_params
       permitted = params.require(:task).permit(
         :title, :description, :due_on, :priority, :assignee_id, :section_id, :parent_id,
-        :depends_on_id, :agent_executable, :agent_kind, :completed
+        :depends_on_id, :agent_executable, :agent_kind, :completed, :estimated_hours, :effort_size
       )
       permitted[:completed] = ActiveModel::Type::Boolean.new.cast(permitted[:completed]) if permitted.key?(:completed)
       permitted

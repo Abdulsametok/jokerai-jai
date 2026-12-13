@@ -12,6 +12,7 @@ export type Me = User & { unread_notifications: number };
 
 export type Role = "owner" | "admin" | "member";
 export type Priority = "low" | "medium" | "high" | "urgent";
+export type EffortSize = "XS" | "S" | "M" | "L" | "XL";
 export type AgentState =
   | "idle"
   | "queued"
@@ -73,6 +74,8 @@ export type Task = {
   description: string | null;
   due_on: string | null;
   priority: Priority;
+  estimated_hours?: number | null;
+  effort_size?: EffortSize | null;
   position: number;
   completed: boolean;
   completed_at: string | null;
@@ -92,6 +95,67 @@ export type ProjectDetail = ProjectSummary & {
   members: (User & { role: Role })[];
   sections: Section[];
   tasks: Task[];
+  workload_summary?: {
+    open_count: number;
+    overdue_count: number;
+    agent_count: number;
+    human_count: number;
+    estimated_open_hours: number;
+  };
+  webhook_count?: number;
+};
+
+export type ProjectLiveEvent = {
+  id: number;
+  action: string;
+  task_id: number | null;
+  task_title: string | null;
+  actor_name: string;
+  by_agent: boolean;
+  data: Record<string, unknown>;
+  created_at: string;
+};
+
+export type WebhookDelivery = {
+  id: number;
+  event: string;
+  status_code: number | null;
+  success: boolean;
+  error: string | null;
+  payload_summary: string | null;
+  delivered_at: string;
+};
+
+export type ProjectWebhook = {
+  id: number;
+  project_id: number;
+  name: string;
+  provider: "slack" | "generic";
+  url: string;
+  events: string[];
+  active: boolean;
+  last_status: number | null;
+  last_error: string | null;
+  last_delivered_at: string | null;
+  deliveries: WebhookDelivery[];
+  created_at: string;
+};
+
+export type BreakdownTask = {
+  ref: string;
+  title: string;
+  description: string;
+  depends_on: string | null;
+  priority: Priority;
+  effort_size: EffortSize;
+  estimated_hours: number;
+  due_in_days: number;
+  assignee_id: number | null;
+  assignee_name?: string | null;
+  agent_executable: boolean;
+  agent_kind: string | null;
+  executor_rationale: string;
+  subtasks: string[];
 };
 
 export type Comment = {

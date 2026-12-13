@@ -3,6 +3,7 @@
 class DemoSeed
   PASSWORD = "jokerai2026".freeze
   APP_TABLES = %w[
+    webhook_deliveries project_webhooks
     notifications activities comments artifacts agent_runs goals tasks sections
     project_memberships projects sessions users teams job_checks
   ].freeze

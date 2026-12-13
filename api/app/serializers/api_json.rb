@@ -37,11 +37,21 @@ module ApiJson
 
   def project_detail(project, viewer)
     tasks = project.tasks.top_level.includes(:assignee, :subtasks, :artifacts).order(:position, :id).to_a
+    today = Date.current
+    open_tasks = tasks.reject(&:completed?)
     project_summary(project, viewer).merge(
       goal: project.goal && { id: project.goal.id, title: project.goal.title },
       members: project.project_memberships.includes(:user).map { |m| user(m.user).merge(role: m.role) },
       sections: project.sections.map { |s| section(s) },
-      tasks: tasks.map { |t| task(t) }
+      tasks: tasks.map { |t| task(t) },
+      workload_summary: {
+        open_count: open_tasks.size,
+        overdue_count: open_tasks.count { |t| t.due_on.present? && t.due_on < today },
+        agent_count: open_tasks.count(&:agent_executable),
+        human_count: open_tasks.count { |t| !t.agent_executable },
+        estimated_open_hours: open_tasks.sum { |t| (t.estimated_hours || 0).to_f }.round(1)
+      },
+      webhook_count: project.project_webhooks.active.count
     )
   end
 
@@ -62,6 +72,8 @@ module ApiJson
       description: task.description,
       due_on: task.due_on,
       priority: task.priority,
+      estimated_hours: task.estimated_hours&.to_f,
+      effort_size: task.effort_size,
       position: task.position,
       completed: task.completed?,
       completed_at: task.completed_at,

@@ -9,6 +9,7 @@ module AgentPipeline
 
   def enqueue_execution(task, revision_of: nil)
     task.update!(agent_state: "queued")
+    task.project.touch
     Activity.log!(project: task.project, task: task, action: "agent_queued")
     ExecuteTaskJob.perform_later(task.id, revision_of&.id)
   end
@@ -76,7 +77,8 @@ module AgentPipeline
         project: task.project, task: task, action: "artifact_generated",
         data: { version: version, execution_mode: run&.execution_mode }
       )
-      notify_reviewers(task)
+      task.project.touch
+      notify_reviewers(task, run: run)
     end
   rescue Security::InputGuard::InjectionDetected => e
     record_blocked_execution!(task, e.result, revision_of: revision_of, started: started)
@@ -115,10 +117,15 @@ module AgentPipeline
         project: task.project, task: task, action: "agent_blocked",
         data: { rule: guard_result.matched_rule, source: guard_result.source }
       )
-      notify_managers(
-        task,
-        kind: "agent_blocked",
-        message: "Güvenlik Kalkanı '#{task.title}' görevinde şüpheli yönerge tespit etti ve yürütmeyi engelledi."
+      task.project.touch
+      block_message = "Güvenlik Kalkanı '#{task.title}' görevinde şüpheli yönerge tespit etti ve yürütmeyi engelledi."
+      notify_managers(task, kind: "agent_blocked", message: block_message)
+      WebhookNotifier.dispatch(
+        project: task.project,
+        event: "agent_blocked",
+        task: task,
+        message: block_message,
+        details: { execution_mode: "blocked_injection", decision_reason: reason }
       )
     end
   end
@@ -138,7 +145,15 @@ module AgentPipeline
         project: task.project, task: task, action: "agent_handoff",
         data: { reason: reason.first(200) }
       )
+      task.project.touch
       notify_handoff(task, reason)
+      WebhookNotifier.dispatch(
+        project: task.project,
+        event: "human_handoff",
+        task: task,
+        message: "JokerAI '#{task.title}' görevini insan kararına devretti: #{reason.first(140)}",
+        details: { execution_mode: "human_handoff", decision_reason: reason }
+      )
     end
   end
 
@@ -204,11 +219,15 @@ module AgentPipeline
                                   "'#{task.title}' tamamlandı; '#{next_task.title}' artık başlayabilir.")
   end
 
-  def notify_reviewers(task)
-    notify_managers(
-      task,
-      kind: "approval_requested",
-      message: "JokerAI '#{task.title}' görevini tamamladı, onayınızı bekliyor."
+  def notify_reviewers(task, run: nil)
+    msg = "JokerAI '#{task.title}' görevini tamamladı, onayınızı bekliyor."
+    notify_managers(task, kind: "approval_requested", message: msg)
+    WebhookNotifier.dispatch(
+      project: task.project,
+      event: "approval_requested",
+      task: task,
+      message: msg,
+      details: { execution_mode: run&.execution_mode, decision_reason: run&.decision_reason }
     )
   end
 

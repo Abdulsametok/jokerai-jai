@@ -11,9 +11,15 @@ Rails.application.routes.draw do
     resources :users, only: %i[index create]
 
     resources :projects, only: %i[index show create update destroy] do
+      get :events, on: :member
       resources :members, only: %i[create destroy]
       resources :sections, only: %i[create update]
       resources :tasks, only: :create
+      resources :webhooks, controller: "project_webhooks", only: %i[index create update destroy] do
+        post :test, on: :member
+      end
+      post "breakdown/preview", to: "task_breakdowns#preview"
+      post "breakdown/apply", to: "task_breakdowns#apply"
     end
 
     resources :tasks, only: %i[show update destroy] do
@@ -36,6 +42,7 @@ Rails.application.routes.draw do
     get "ai/eval" => "ai_eval#show"
     post "ai/eval/run" => "ai_eval#run"
     post "ai/simulate" => "ai_eval#simulate"
+    get "analytics" => "analytics#show"
 
     get "my_tasks" => "my_tasks#index"
 

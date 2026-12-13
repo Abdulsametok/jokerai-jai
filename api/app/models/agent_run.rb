@@ -1,5 +1,5 @@
 class AgentRun < ApplicationRecord
-  KINDS = %w[plan execute revise next_step status_update].freeze
+  KINDS = %w[plan execute revise next_step status_update breakdown].freeze
   STATUSES = %w[ok error blocked].freeze
   EXECUTION_MODES = %w[blocked_injection repeatable light_generative deep_generative human_handoff].freeze
 

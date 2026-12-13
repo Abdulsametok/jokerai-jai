@@ -1,5 +1,6 @@
 class Task < ApplicationRecord
   PRIORITIES = %w[low medium high urgent].freeze
+  EFFORT_SIZES = %w[XS S M L XL].freeze
   AGENT_KINDS = %w[content analysis draft integration checklist].freeze
   AGENT_STATES = %w[idle queued working awaiting_review approved failed blocked needs_human].freeze
 
@@ -19,6 +20,8 @@ class Task < ApplicationRecord
 
   validates :title, presence: true, length: { maximum: 200 }
   validates :priority, inclusion: { in: PRIORITIES }
+  validates :effort_size, inclusion: { in: EFFORT_SIZES }, allow_nil: true
+  validates :estimated_hours, numericality: { greater_than_or_equal_to: 0.5, less_than_or_equal_to: 200 }, allow_nil: true
   validates :agent_kind, inclusion: { in: AGENT_KINDS }, allow_nil: true
   validates :agent_state, inclusion: { in: AGENT_STATES }
   validate :relations_belong_to_same_project

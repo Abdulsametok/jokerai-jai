@@ -13,6 +13,7 @@ class Project < ApplicationRecord
   has_many :sections, -> { order(:position, :id) }, dependent: :destroy, inverse_of: :project
   has_many :tasks, dependent: :destroy
   has_many :activities, dependent: :destroy
+  has_many :project_webhooks, dependent: :destroy
   has_one :goal, dependent: :nullify
 
   validates :name, presence: true, length: { maximum: 120 }
