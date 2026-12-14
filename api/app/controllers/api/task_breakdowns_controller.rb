@@ -16,7 +16,14 @@ module Api
 
     def apply
       project = find_project!(params[:project_id])
-      tasks_payload = params.require(:tasks)
+      raw_tasks = params.require(:tasks)
+      tasks_payload = Array(raw_tasks).map do |t|
+        t.permit(
+          :ref, :title, :description, :depends_on, :priority, :effort_size, :estimated_hours,
+          :due_in_days, :assignee_id, :agent_executable, :agent_kind, :executor_rationale,
+          subtasks: []
+        ).to_h
+      end
       auto_start = ActiveModel::Type::Boolean.new.cast(params[:auto_start_agents]) || false
 
       summary = TaskBreakdownService.new(project: project, user: current_user).apply!(

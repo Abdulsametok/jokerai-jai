@@ -275,6 +275,13 @@ function Card({ task, dragging, onToggle }: { task: Task; dragging?: boolean; on
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
         <PriorityBadge priority={task.priority} />
+        {(task.effort_size || task.estimated_hours) && (
+          <span className="rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] font-medium text-zinc-600">
+            {task.effort_size ? `${task.effort_size}` : ""}
+            {task.effort_size && task.estimated_hours ? " · " : ""}
+            {task.estimated_hours ? `${task.estimated_hours}s` : ""}
+          </span>
+        )}
         {task.agent_executable && task.agent_state === "idle" && (
           <span className="flex items-center gap-0.5 rounded bg-zinc-900 px-1.5 py-0.5 text-[10px] font-medium text-lime-400">
             <Bot size={11} /> ajan

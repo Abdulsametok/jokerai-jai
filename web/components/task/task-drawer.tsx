@@ -141,6 +141,42 @@ export function TaskDrawer({
                 ))}
               </select>
 
+              <span className="text-zinc-500">Tahmini efor</span>
+              <div className="flex items-center gap-2">
+                <select
+                  className="select max-w-28"
+                  value={task.effort_size ?? ""}
+                  onChange={(e) => {
+                    const size = e.target.value || null;
+                    const hoursMap: Record<string, number> = { XS: 0.5, S: 2, M: 4, L: 8, XL: 16 };
+                    update({
+                      effort_size: size,
+                      ...(size && !task.estimated_hours ? { estimated_hours: hoursMap[size] } : {}),
+                    });
+                  }}
+                >
+                  <option value="">Belirsiz</option>
+                  <option value="XS">XS (0.5s)</option>
+                  <option value="S">S (2s)</option>
+                  <option value="M">M (4s)</option>
+                  <option value="L">L (8s)</option>
+                  <option value="XL">XL (16s)</option>
+                </select>
+                <input
+                  type="number"
+                  min={0.5}
+                  max={200}
+                  step={0.5}
+                  className="input h-8 w-24 text-xs"
+                  placeholder="Saat"
+                  value={task.estimated_hours ?? ""}
+                  onChange={(e) =>
+                    update({ estimated_hours: e.target.value ? Number(e.target.value) : null })
+                  }
+                />
+                <span className="text-xs text-zinc-400">saat</span>
+              </div>
+
               {!task.parent_id && (
                 <>
                   <span className="text-zinc-500">Bölüm</span>

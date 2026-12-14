@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
-import { CheckSquare, Inbox, LogOut, Plus, Sparkles, Wallet } from "lucide-react";
+import { BarChart3, CheckSquare, Inbox, LogOut, Plus, Sparkles, Wallet } from "lucide-react";
 import { api } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
 import type { ProjectSummary } from "@/lib/types";
@@ -27,6 +27,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const nav = [
     { href: "/my-tasks", label: "Görevlerim", icon: CheckSquare },
     { href: "/inbox", label: "Gelen kutusu", icon: Inbox, badge: me.unread_notifications },
+    { href: "/analytics", label: "Ekip & Analitik", icon: BarChart3 },
     { href: "/ai-usage", label: "AI maliyeti", icon: Wallet },
   ];
 

@@ -37,6 +37,13 @@ export function TaskRow({
           </span>
         )}
         {task.depends_on_id && <Link2 size={12} className="shrink-0 text-zinc-400" aria-label="Bağımlılığı var" />}
+        {(task.effort_size || task.estimated_hours) && (
+          <span className="hidden shrink-0 rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] font-medium text-zinc-600 sm:inline">
+            {task.effort_size ?? ""}
+            {task.effort_size && task.estimated_hours ? " · " : ""}
+            {task.estimated_hours ? `${task.estimated_hours}s` : ""}
+          </span>
+        )}
         {task.agent_executable && task.agent_state === "idle" && (
           <span className="flex shrink-0 items-center gap-0.5 rounded bg-zinc-900 px-1.5 py-0.5 text-[10px] font-medium text-lime-400">
             <Bot size={11} /> <span className="hidden xl:inline">ajan yapabilir</span>

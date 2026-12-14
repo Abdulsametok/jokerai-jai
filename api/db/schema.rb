@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_13_010000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_14_010000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -128,6 +128,21 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_13_010000) do
     t.index ["project_id", "user_id"], name: "index_project_memberships_on_project_id_and_user_id", unique: true
     t.index ["project_id"], name: "index_project_memberships_on_project_id"
     t.index ["user_id"], name: "index_project_memberships_on_user_id"
+  end
+
+  create_table "project_webhooks", force: :cascade do |t|
+    t.bigint "project_id", null: false
+    t.string "name", null: false
+    t.string "provider", default: "slack", null: false
+    t.string "url", null: false
+    t.string "events", default: ["approval_requested", "agent_blocked", "human_handoff"], null: false, array: true
+    t.boolean "active", default: true, null: false
+    t.integer "last_status"
+    t.text "last_error"
+    t.datetime "last_delivered_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["project_id"], name: "index_project_webhooks_on_project_id"
   end
 
   create_table "projects", force: :cascade do |t|
@@ -332,6 +347,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_13_010000) do
     t.string "agent_state", default: "idle", null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.decimal "estimated_hours", precision: 5, scale: 1
+    t.string "effort_size"
     t.index ["assignee_id", "completed_at"], name: "index_tasks_on_assignee_id_and_completed_at"
     t.index ["assignee_id"], name: "index_tasks_on_assignee_id"
     t.index ["creator_id"], name: "index_tasks_on_creator_id"
@@ -363,6 +380,19 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_13_010000) do
     t.index ["team_id"], name: "index_users_on_team_id"
   end
 
+  create_table "webhook_deliveries", force: :cascade do |t|
+    t.bigint "project_webhook_id", null: false
+    t.string "event", null: false
+    t.integer "status_code"
+    t.boolean "success", default: false, null: false
+    t.text "error"
+    t.string "payload_summary"
+    t.datetime "delivered_at", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["project_webhook_id"], name: "index_webhook_deliveries_on_project_webhook_id"
+  end
+
   add_foreign_key "activities", "projects", on_delete: :cascade
   add_foreign_key "activities", "tasks", on_delete: :cascade
   add_foreign_key "activities", "users", column: "actor_id", on_delete: :nullify
@@ -382,6 +412,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_13_010000) do
   add_foreign_key "notifications", "users", on_delete: :cascade
   add_foreign_key "project_memberships", "projects", on_delete: :cascade
   add_foreign_key "project_memberships", "users", on_delete: :cascade
+  add_foreign_key "project_webhooks", "projects", on_delete: :cascade
   add_foreign_key "projects", "users", column: "owner_id"
   add_foreign_key "sections", "projects", on_delete: :cascade
   add_foreign_key "sessions", "users", on_delete: :cascade
@@ -400,4 +431,5 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_13_010000) do
   add_foreign_key "tasks", "users", column: "assignee_id", on_delete: :nullify
   add_foreign_key "tasks", "users", column: "creator_id", on_delete: :nullify
   add_foreign_key "users", "teams"
+  add_foreign_key "webhook_deliveries", "project_webhooks", on_delete: :cascade
 end

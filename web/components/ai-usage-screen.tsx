@@ -49,6 +49,7 @@ const KIND_LABEL: Record<string, string> = {
   execute: "Görev yürütme",
   revise: "Revizyon",
   next_step: "Sonraki adım brifi",
+  breakdown: "Görev parçalama",
   status_update: "Durum özeti",
 };
 
