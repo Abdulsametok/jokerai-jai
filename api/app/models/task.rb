@@ -3,6 +3,7 @@ class Task < ApplicationRecord
   EFFORT_SIZES = %w[XS S M L XL].freeze
   AGENT_KINDS = %w[content analysis draft integration checklist].freeze
   AGENT_STATES = %w[idle queued working awaiting_review approved failed blocked needs_human].freeze
+  EXTERNAL_EXECUTION_STATUSES = %w[unassigned queued_for_agent in_progress_by_agent awaiting_review failed].freeze
 
   belongs_to :project
   belongs_to :section, optional: true
@@ -25,6 +26,7 @@ class Task < ApplicationRecord
   validates :estimated_hours, numericality: { greater_than_or_equal_to: 0.5, less_than_or_equal_to: 200 }, allow_nil: true
   validates :agent_kind, inclusion: { in: AGENT_KINDS }, allow_nil: true
   validates :agent_state, inclusion: { in: AGENT_STATES }
+  validates :external_execution_status, inclusion: { in: EXTERNAL_EXECUTION_STATUSES }
   validate :relations_belong_to_same_project
 
   scope :top_level, -> { where(parent_id: nil) }

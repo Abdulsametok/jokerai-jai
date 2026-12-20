@@ -19,6 +19,7 @@ class AgentsRegistryTest < ActionDispatch::IntegrationTest
     post "/api/agents", params: {
       agent: {
         name: "Backend Uzmanı",
+        agent_type: "internal_llm",
         provider: "openai",
         endpoint_url: "https://api.openai.com/v1/chat/completions",
         api_key: secret_key,
@@ -99,6 +100,7 @@ class AgentsRegistryTest < ActionDispatch::IntegrationTest
 
     primary = Agent.create!(
       name: "Backend Lead",
+      agent_type: "internal_llm",
       provider: "openai",
       endpoint_url: "https://api.openai.com/v1/chat/completions",
       api_key_encrypted: "sk-primary-123456",
@@ -112,6 +114,7 @@ class AgentsRegistryTest < ActionDispatch::IntegrationTest
 
     fallback_free = Agent.create!(
       name: "Groq Free Backup",
+      agent_type: "internal_llm",
       provider: "groq",
       endpoint_url: "https://api.groq.com/openai/v1/chat/completions",
       api_key_encrypted: "gsk-backup-123456",

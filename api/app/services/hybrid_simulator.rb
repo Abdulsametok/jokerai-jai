@@ -58,6 +58,21 @@ class HybridSimulator
       )
     end
 
+    if decision.mode == "external_worker"
+      return build_result(
+        started: started,
+        execution_mode: "external_worker",
+        agent_state: "queued",
+        decision_reason: decision.reason,
+        confidence_score: decision.confidence,
+        matched_rule: nil,
+        matched_source: nil,
+        matched_template: nil,
+        llm_bypassed: true,
+        estimated_tokens: 0
+      )
+    end
+
     if decision.mode == "human_handoff"
       return build_result(
         started: started,

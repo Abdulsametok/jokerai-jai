@@ -42,6 +42,13 @@ Rails.application.routes.draw do
       post :test, on: :member
     end
 
+    scope :external_agents do
+      post "heartbeat", to: "external_agents#heartbeat"
+      get "tasks/next", to: "external_agents#next_task"
+      post "tasks/:id/complete", to: "external_agents#complete_task"
+      post "tasks/:id/fail", to: "external_agents#fail_task"
+    end
+
     get "ai/usage" => "ai_usage#show"
     get "ai/eval" => "ai_eval#show"
     post "ai/eval/run" => "ai_eval#run"

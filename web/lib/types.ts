@@ -28,7 +28,17 @@ export type ExecutionMode =
   | "repeatable"
   | "light_generative"
   | "deep_generative"
-  | "human_handoff";
+  | "human_handoff"
+  | "external_worker";
+
+export type ExternalExecutionStatus =
+  | "unassigned"
+  | "queued_for_agent"
+  | "in_progress_by_agent"
+  | "awaiting_review"
+  | "failed";
+
+export type AgentType = "external_worker" | "internal_llm";
 
 export type AgentProvider =
   | "gemini"
@@ -39,25 +49,49 @@ export type AgentProvider =
   | "custom_api";
 
 export type AgentCostTier = "free" | "low" | "high";
-export type AgentStatus = "pending_test" | "active" | "inactive" | "error";
+export type AgentStatus =
+  | "offline"
+  | "online"
+  | "busy"
+  | "disabled"
+  | "pending_test"
+  | "active"
+  | "inactive"
+  | "error";
+
+export type AgentArtifactItem = {
+  kind?: string;
+  label?: string;
+  title?: string;
+  path?: string;
+  url?: string;
+  summary?: string;
+  content?: string;
+};
 
 export type AgentSummary = {
   id: number;
   name: string;
-  provider: AgentProvider;
-  model_name: string;
+  slug: string;
+  agent_type: AgentType;
+  provider: AgentProvider | null;
+  model_name: string | null;
   cost_tier: AgentCostTier;
   specialties: string[];
   role_summary: string | null;
   status: AgentStatus;
+  last_heartbeat_at: string | null;
+  current_task_id: number | null;
   avg_latency_ms: number | null;
 };
 
 export type RegisteredAgent = AgentSummary & {
-  endpoint_url: string;
+  endpoint_url: string | null;
   has_api_key: boolean;
   api_key_masked: string;
   system_prompt: string | null;
+  raw_status: AgentStatus;
+  current_task: { id: number; title: string } | null;
   last_health_check_at: string | null;
   last_error_message: string | null;
   created_at: string;
@@ -131,6 +165,9 @@ export type Task = {
   agent_executable: boolean;
   agent_kind: string | null;
   agent_state: AgentState;
+  external_execution_status?: ExternalExecutionStatus;
+  agent_result_summary?: string | null;
+  agent_artifacts?: AgentArtifactItem[];
   latest_artifact_status: string | null;
   created_at: string;
   project?: { id: number; name: string; color: string };

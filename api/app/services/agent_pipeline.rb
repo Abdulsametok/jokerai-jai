@@ -41,7 +41,12 @@ module AgentPipeline
       revision_of: revision_of
     )
 
-    # GATE 3: Execute via chosen engine.
+    # GATE 3: Execute via chosen engine or enqueue for external pull-worker.
+    if decision.mode == "external_worker" && decision.selected_agent
+      enqueue_for_external_worker!(task, decision: decision, revision_of: revision_of)
+      return
+    end
+
     data, run =
       if decision.mode == "repeatable"
         RepeatableTemplateEngine.new(task, decision: decision).call
@@ -86,6 +91,40 @@ module AgentPipeline
     Rails.logger.error("[AgentPipeline] task #{task.id} failed: #{e.class} #{e.message}")
     task.update_columns(agent_state: "failed", updated_at: Time.current)
     Activity.log!(project: task.project, task: task, action: "agent_failed", data: { error: e.message.first(200) })
+  end
+
+  def enqueue_for_external_worker!(task, decision:, revision_of: nil)
+    agent = decision.selected_agent
+    Task.transaction do
+      task.update!(
+        assigned_agent: agent,
+        external_execution_status: "queued_for_agent",
+        agent_state: "queued"
+      )
+      AgentRun.create!(
+        kind: revision_of ? "revise" : "execute",
+        agent: agent,
+        model: "external:#{agent.slug}",
+        tokens_in: 0,
+        tokens_out: 0,
+        cost_usd: 0.0,
+        duration_ms: 0,
+        status: "ok",
+        execution_mode: "external_worker",
+        decision_reason: decision.reason,
+        confidence_score: decision.confidence,
+        user: task.assignee,
+        goal: task.project.goal,
+        task: task
+      )
+      Activity.log!(
+        project: task.project,
+        task: task,
+        action: "agent_queued",
+        data: { external_agent: agent.name, external_execution_status: "queued_for_agent" }
+      )
+      task.project.touch
+    end
   end
 
   def record_blocked_execution!(task, guard_result, revision_of: nil, started: nil)

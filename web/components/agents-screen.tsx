@@ -5,27 +5,32 @@ import {
   Activity,
   AlertCircle,
   Bot,
+  Check,
   CheckCircle2,
   Clock,
+  Copy,
   Cpu,
   Eye,
   EyeOff,
   KeyRound,
+  Laptop,
   Pencil,
   Plus,
+  Power,
   PowerOff,
   RefreshCw,
   Sparkles,
+  Terminal,
   Trash2,
   X,
 } from "lucide-react";
-import { api, ApiError } from "@/lib/api";
+import { API_URL, api, ApiError } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
 import type {
   AgentCostTier,
   AgentHealthCheckResult,
   AgentProvider,
-  AgentStatus,
+  AgentType,
   RegisteredAgent,
 } from "@/lib/types";
 import {
@@ -40,24 +45,39 @@ import { Button, EmptyState, Spinner, cx } from "./ui";
 const PROVIDERS = Object.keys(AGENT_PROVIDER_LABEL) as AgentProvider[];
 const COST_TIERS: AgentCostTier[] = ["free", "low", "high"];
 
-type FilterTab = "all" | AgentStatus;
+type FilterTab = "all" | "online" | "busy" | "offline" | "disabled" | "internal";
 
 export function AgentsScreen() {
-  const { data, error, isLoading, mutate } = useApi<{ agents: RegisteredAgent[] }>("/agents");
+  const { data, error, isLoading, mutate } = useApi<{ agents: RegisteredAgent[] }>("/agents", {
+    refreshInterval: 10000,
+  });
   const agents = data?.agents ?? [];
 
   const [filter, setFilter] = useState<FilterTab>("all");
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<RegisteredAgent | null>(null);
+  const [createdTokenModal, setCreatedTokenModal] = useState<{
+    agent: RegisteredAgent;
+    token: string;
+  } | null>(null);
   const [testingId, setTestingId] = useState<number | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [banner, setBanner] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
 
-  const activeCount = agents.filter((a) => a.status === "active").length;
-  const freeActiveCount = agents.filter((a) => a.status === "active" && a.cost_tier === "free").length;
-  const issueCount = agents.filter((a) => a.status === "error" || a.status === "pending_test").length;
+  const onlineCount = agents.filter((a) => a.status === "online" || a.status === "active").length;
+  const busyCount = agents.filter((a) => a.status === "busy").length;
+  const offlineCount = agents.filter((a) => a.status === "offline" || a.status === "pending_test").length;
+  const externalCount = agents.filter((a) => a.agent_type === "external_worker").length;
 
-  const filtered = filter === "all" ? agents : agents.filter((a) => a.status === filter);
+  const filtered = agents.filter((a) => {
+    if (filter === "all") return true;
+    if (filter === "online") return a.status === "online" || a.status === "active";
+    if (filter === "busy") return a.status === "busy";
+    if (filter === "offline") return a.status === "offline" || a.status === "pending_test" || a.status === "error";
+    if (filter === "disabled") return a.status === "disabled" || a.status === "inactive";
+    if (filter === "internal") return a.agent_type === "internal_llm";
+    return true;
+  });
 
   function openCreate() {
     setEditing(null);
@@ -78,7 +98,7 @@ export function AgentsScreen() {
       if (res.ok) {
         setBanner({
           tone: "ok",
-          text: `'${agent.name}' bağlantı testi başarılı (${res.latency_ms} ms). Ajan artık aktif havuzda.`,
+          text: `'${agent.name}' bağlantı testi başarılı (${res.latency_ms} ms).`,
         });
       } else {
         setBanner({
@@ -96,13 +116,28 @@ export function AgentsScreen() {
     }
   }
 
-  async function handleDeactivate(agent: RegisteredAgent) {
+  async function handleToggleDisable(agent: RegisteredAgent) {
     setBusyId(agent.id);
     setBanner(null);
+    const nextStatus =
+      agent.agent_type === "external_worker"
+        ? agent.status === "disabled"
+          ? "offline"
+          : "disabled"
+        : agent.status === "inactive"
+          ? "pending_test"
+          : "inactive";
+
     try {
-      await api(`/agents/${agent.id}`, { method: "PATCH", body: { agent: { status: "inactive" } } });
+      await api(`/agents/${agent.id}`, { method: "PATCH", body: { agent: { status: nextStatus } } });
       await mutate();
-      setBanner({ tone: "ok", text: `'${agent.name}' pasife alındı.` });
+      setBanner({
+        tone: "ok",
+        text:
+          nextStatus === "disabled" || nextStatus === "inactive"
+            ? `'${agent.name}' devre dışı bırakıldı.`
+            : `'${agent.name}' yeniden etkinleştirildi.`,
+      });
     } catch (e) {
       setBanner({ tone: "error", text: e instanceof ApiError ? e.message : "Güncelleme başarısız." });
     } finally {
@@ -136,19 +171,19 @@ export function AgentsScreen() {
             <h1 className="text-2xl font-semibold tracking-tight text-zinc-900">Ajanlarım</h1>
           </div>
           <p className="mt-1 text-sm text-zinc-500">
-            Dinamik ajan havuzunuzu yönetin, rol/persona talimatlarını tanımlayın ve görevlere atanmadan önce API bağlantısını test edin.
+            Cursor, Claude Code (VS Code) ve Antigravity gibi harici kodlama ajanlarını Bearer token ile bağlayın, rollerini tanımlayın ve canlı görev akışını takip edin.
           </p>
         </div>
         <Button variant="agent" onClick={openCreate}>
-          <Plus size={16} /> Yeni Ajan Ekle
+          <Plus size={16} /> Yeni Harici Ajan Ekle
         </Button>
       </header>
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <MetricCard label="Toplam Ajan" value={agents.length} hint="Kayıtlı tüm modeller" />
-        <MetricCard label="Aktif Havuz" value={activeCount} hint="Sağlık kontrolünden geçmiş" accent="emerald" />
-        <MetricCard label="Aktif Ücretsiz (free)" value={freeActiveCount} hint="Öncelikli düşük maliyet katmanı" accent="sky" />
-        <MetricCard label="Test Bekleyen / Hata" value={issueCount} hint="Doğrulama gerektirenler" accent={issueCount > 0 ? "amber" : undefined} />
+        <MetricCard label="Kayıtlı Ajan" value={agents.length} hint={`${externalCount} harici IDE/CLI worker`} />
+        <MetricCard label="Çevrimiçi / Aktif" value={onlineCount} hint="Son 2 dk içinde heartbeat" accent="emerald" />
+        <MetricCard label="Şu An Çalışıyor" value={busyCount} hint="Aktif görev yürütüyor" accent="blue" />
+        <MetricCard label="Çevrimdışı / Bekleyen" value={offlineCount} hint="Heartbeat bekleniyor" accent={offlineCount > 0 ? "amber" : undefined} />
       </div>
 
       {banner && (
@@ -178,10 +213,10 @@ export function AgentsScreen() {
         {(
           [
             ["all", `Tümü (${agents.length})`],
-            ["active", `Aktif (${activeCount})`],
-            ["pending_test", `Test Bekliyor (${agents.filter((a) => a.status === "pending_test").length})`],
-            ["error", `Hata (${agents.filter((a) => a.status === "error").length})`],
-            ["inactive", `Pasif (${agents.filter((a) => a.status === "inactive").length})`],
+            ["online", `Çevrimiçi (${onlineCount})`],
+            ["busy", `Çalışıyor (${busyCount})`],
+            ["offline", `Çevrimdışı (${offlineCount})`],
+            ["disabled", `Devre Dışı (${agents.filter((a) => a.status === "disabled" || a.status === "inactive").length})`],
           ] as [FilterTab, string][]
         ).map(([key, label]) => (
           <button
@@ -191,7 +226,7 @@ export function AgentsScreen() {
               "rounded-lg px-3 py-1.5 text-xs font-medium transition-colors",
               filter === key
                 ? "bg-zinc-900 text-white"
-                : "bg-white text-zinc-600 hover:bg-zinc-100 border border-zinc-200",
+                : "border border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-100",
             )}
           >
             {label}
@@ -212,14 +247,16 @@ export function AgentsScreen() {
       )}
 
       {!isLoading && !error && filtered.length === 0 && (
-        <EmptyState title={agents.length === 0 ? "Henüz kayıtlı ajan yok" : "Bu filtrede ajan bulunamadı"}>
+        <EmptyState title={agents.length === 0 ? "Henüz bağlı ajan yok" : "Bu filtrede ajan bulunamadı"}>
           {agents.length === 0 ? (
             <div className="mt-3 space-y-3">
               <p>
-                Gemini, OpenAI, Groq, OpenRouter, Hugging Face veya özel bir API ekleyip bağlantı testiyle aktif hale getirebilirsiniz.
+                Cursor, Claude Code veya Antigravity için bir harici ajan tanımlayın; tek seferlik token ile{" "}
+                <code className="rounded bg-zinc-100 px-1.5 py-0.5 text-xs">node scripts/agent_worker.js</code>{" "}
+                çalıştırıp JokerAI panosundan otomatik görev çekin.
               </p>
               <Button variant="primary" size="sm" onClick={openCreate}>
-                <Plus size={14} /> İlk Ajanını Ekle
+                <Plus size={14} /> İlk Harici Ajanını Ekle
               </Button>
             </div>
           ) : (
@@ -238,7 +275,7 @@ export function AgentsScreen() {
               busy={busyId === agent.id}
               onTest={() => handleTest(agent)}
               onEdit={() => openEdit(agent)}
-              onDeactivate={() => handleDeactivate(agent)}
+              onToggleDisable={() => handleToggleDisable(agent)}
               onDelete={() => handleDelete(agent)}
             />
           ))}
@@ -249,16 +286,26 @@ export function AgentsScreen() {
         <AgentFormModal
           agent={editing}
           onClose={() => setModalOpen(false)}
-          onSaved={async (saved, isNew) => {
+          onSaved={async (saved, isNew, oneTimeToken) => {
             setModalOpen(false);
             await mutate();
-            setBanner({
-              tone: "ok",
-              text: isNew
-                ? `'${saved.name}' eklendi (durum: Test Bekliyor). Aktifleştirmek için "Bağlantıyı Test Et" butonuna tıklayın.`
-                : `'${saved.name}' ayarları güncellendi.`,
-            });
+            if (isNew && oneTimeToken) {
+              setCreatedTokenModal({ agent: saved, token: oneTimeToken });
+            } else {
+              setBanner({
+                tone: "ok",
+                text: isNew ? `'${saved.name}' eklendi.` : `'${saved.name}' ayarları güncellendi.`,
+              });
+            }
           }}
+        />
+      )}
+
+      {createdTokenModal && (
+        <TokenRevealModal
+          agent={createdTokenModal.agent}
+          token={createdTokenModal.token}
+          onClose={() => setCreatedTokenModal(null)}
         />
       )}
     </div>
@@ -274,13 +321,13 @@ function MetricCard({
   label: string;
   value: number;
   hint: string;
-  accent?: "emerald" | "sky" | "amber";
+  accent?: "emerald" | "blue" | "amber";
 }) {
   const numColor =
     accent === "emerald"
       ? "text-emerald-700"
-      : accent === "sky"
-        ? "text-sky-700"
+      : accent === "blue"
+        ? "text-blue-700"
         : accent === "amber"
           ? "text-amber-700"
           : "text-zinc-900";
@@ -299,7 +346,7 @@ function AgentCard({
   busy,
   onTest,
   onEdit,
-  onDeactivate,
+  onToggleDisable,
   onDelete,
 }: {
   agent: RegisteredAgent;
@@ -307,11 +354,13 @@ function AgentCard({
   busy: boolean;
   onTest: () => void;
   onEdit: () => void;
-  onDeactivate: () => void;
+  onToggleDisable: () => void;
   onDelete: () => void;
 }) {
-  const statusMeta = AGENT_STATUS_META[agent.status];
+  const statusMeta = AGENT_STATUS_META[agent.status] ?? AGENT_STATUS_META.offline;
+  const isExternal = agent.agent_type === "external_worker";
   const costMeta = AGENT_COST_TIER_META[agent.cost_tier];
+  const isDisabled = agent.status === "disabled" || agent.status === "inactive";
 
   return (
     <article className="flex flex-col justify-between rounded-xl border border-zinc-200 bg-white p-4 shadow-sm transition-colors hover:border-zinc-300">
@@ -320,20 +369,28 @@ function AgentCard({
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="truncate text-base font-semibold text-zinc-900">{agent.name}</h2>
-              <span className="rounded-md bg-zinc-100 px-2 py-0.5 text-[11px] font-medium text-zinc-700">
-                {AGENT_PROVIDER_LABEL[agent.provider] ?? agent.provider}
+              <span
+                className={cx(
+                  "inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium",
+                  isExternal ? "bg-indigo-50 text-indigo-800" : "bg-zinc-100 text-zinc-700",
+                )}
+              >
+                {isExternal ? <Laptop size={11} /> : <Cpu size={11} />}
+                {isExternal ? "Harici Worker" : (agent.provider && AGENT_PROVIDER_LABEL[agent.provider]) || "Dahili LLM"}
               </span>
             </div>
             <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-zinc-500">
-              <span className="inline-flex items-center gap-1">
-                <Cpu size={12} className="text-zinc-400" />
-                <code className="rounded bg-zinc-100 px-1.5 py-0.5 text-[11px] text-zinc-800">
-                  {agent.model_name}
-                </code>
-              </span>
-              <span className={cx("rounded-full border px-2 py-0.5 text-[10px] font-semibold", costMeta.badgeClass)}>
-                {costMeta.label}
-              </span>
+              <code className="rounded bg-zinc-100 px-1.5 py-0.5 text-[11px] text-zinc-700">{agent.slug}</code>
+              {!isExternal && agent.model_name && (
+                <>
+                  <code className="rounded bg-zinc-100 px-1.5 py-0.5 text-[11px] text-zinc-800">
+                    {agent.model_name}
+                  </code>
+                  <span className={cx("rounded-full border px-2 py-0.5 text-[10px] font-semibold", costMeta.badgeClass)}>
+                    {costMeta.label}
+                  </span>
+                </>
+              )}
             </div>
           </div>
 
@@ -343,10 +400,25 @@ function AgentCard({
               statusMeta.badgeClass,
             )}
           >
-            <span className={cx("h-1.5 w-1.5 rounded-full", statusMeta.dotClass)} />
+            <span
+              className={cx(
+                "h-1.5 w-1.5 rounded-full",
+                statusMeta.dotClass,
+                (agent.status === "online" || agent.status === "busy") && "animate-pulse",
+              )}
+            />
             {statusMeta.label}
           </span>
         </div>
+
+        {agent.current_task && (
+          <div className="flex items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-900">
+            <Terminal size={13} className="shrink-0 text-blue-600" />
+            <span className="truncate">
+              <strong>Aktif görev:</strong> #{agent.current_task.id} {agent.current_task.title}
+            </span>
+          </div>
+        )}
 
         {agent.system_prompt && (
           <div className="rounded-lg border border-zinc-100 bg-zinc-50 px-3 py-2 text-xs text-zinc-600">
@@ -373,30 +445,36 @@ function AgentCard({
         </div>
 
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-zinc-500">
-          <span className="inline-flex items-center gap-1" title="Son gecikme süresi">
-            <Clock size={12} className="text-zinc-400" />
-            Gecikme:{" "}
-            <strong className="font-medium text-zinc-800">
-              {agent.avg_latency_ms != null ? `${agent.avg_latency_ms.toLocaleString("tr-TR")} ms` : "—"}
-            </strong>
-          </span>
-          <span className="inline-flex items-center gap-1" title="API Anahtarı durumu">
-            <KeyRound size={12} className="text-zinc-400" />
-            {agent.has_api_key ? (
-              <code className="text-[11px] text-zinc-700">{agent.api_key_masked}</code>
-            ) : (
-              <span className="text-zinc-400">Anahtar girilmedi</span>
-            )}
-          </span>
-          {agent.last_health_check_at && (
+          {isExternal ? (
             <span className="inline-flex items-center gap-1">
               <Activity size={12} className="text-zinc-400" />
-              Son test: {formatDateTime(agent.last_health_check_at)}
+              Son sinyal:{" "}
+              <strong className="font-medium text-zinc-800">
+                {agent.last_heartbeat_at ? formatDateTime(agent.last_heartbeat_at) : "Henüz bağlanmadı"}
+              </strong>
             </span>
+          ) : (
+            <>
+              <span className="inline-flex items-center gap-1">
+                <Clock size={12} className="text-zinc-400" />
+                Gecikme:{" "}
+                <strong className="font-medium text-zinc-800">
+                  {agent.avg_latency_ms != null ? `${agent.avg_latency_ms.toLocaleString("tr-TR")} ms` : "—"}
+                </strong>
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <KeyRound size={12} className="text-zinc-400" />
+                {agent.has_api_key ? (
+                  <code className="text-[11px] text-zinc-700">{agent.api_key_masked}</code>
+                ) : (
+                  <span className="text-zinc-400">Anahtar yok</span>
+                )}
+              </span>
+            </>
           )}
         </div>
 
-        {agent.status === "error" && agent.last_error_message && (
+        {!isExternal && agent.status === "error" && agent.last_error_message && (
           <div className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
             <AlertCircle size={14} className="mt-0.5 shrink-0 text-red-600" />
             <span className="break-words">{agent.last_error_message}</span>
@@ -405,26 +483,32 @@ function AgentCard({
       </div>
 
       <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-zinc-100 pt-3">
-        <Button size="sm" variant="primary" disabled={testing || busy} onClick={onTest}>
-          <RefreshCw size={13} className={cx(testing && "animate-spin")} />
-          {testing ? "Test ediliyor..." : "Bağlantıyı Test Et"}
-        </Button>
+        {isExternal ? (
+          <span className="text-[11px] text-zinc-400">
+            {agent.status === "online" || agent.status === "busy"
+              ? "Pull-Queue bağlantısı aktif"
+              : "2 dk heartbeat zaman aşımı"}
+          </span>
+        ) : (
+          <Button size="sm" variant="primary" disabled={testing || busy} onClick={onTest}>
+            <RefreshCw size={13} className={cx(testing && "animate-spin")} />
+            {testing ? "Test ediliyor..." : "Bağlantıyı Test Et"}
+          </Button>
+        )}
 
         <div className="flex items-center gap-1">
           <Button size="sm" variant="secondary" disabled={testing || busy} onClick={onEdit}>
             <Pencil size={13} /> Düzenle
           </Button>
-          {agent.status === "active" && (
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={testing || busy}
-              onClick={onDeactivate}
-              title="Ajanı pasife al"
-            >
-              <PowerOff size={13} />
-            </Button>
-          )}
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={testing || busy}
+            onClick={onToggleDisable}
+            title={isDisabled ? "Ajanı etkinleştir" : "Ajanı devre dışı bırak"}
+          >
+            {isDisabled ? <Power size={13} className="text-emerald-600" /> : <PowerOff size={13} />}
+          </Button>
           <Button
             size="sm"
             variant="ghost"
@@ -448,13 +532,15 @@ function AgentFormModal({
 }: {
   agent: RegisteredAgent | null;
   onClose: () => void;
-  onSaved: (agent: RegisteredAgent, isNew: boolean) => void;
+  onSaved: (agent: RegisteredAgent, isNew: boolean, oneTimeToken?: string) => void;
 }) {
   const isEdit = Boolean(agent);
+  const [agentType, setAgentType] = useState<AgentType>(agent?.agent_type ?? "external_worker");
   const initialProvider: AgentProvider = agent?.provider ?? "gemini";
   const initialDefaults = AGENT_PROVIDER_DEFAULTS[initialProvider];
 
   const [name, setName] = useState(agent?.name ?? "");
+  const [slug, setSlug] = useState(agent?.slug ?? "");
   const [provider, setProvider] = useState<AgentProvider>(initialProvider);
   const [endpointUrl, setEndpointUrl] = useState(agent?.endpoint_url ?? initialDefaults.endpoint_url);
   const [apiKey, setApiKey] = useState("");
@@ -477,15 +563,9 @@ function AgentFormModal({
     const nextDefaults = AGENT_PROVIDER_DEFAULTS[next];
     setProvider(next);
     if (!isEdit) {
-      if (!endpointUrl || endpointUrl === prevDefaults.endpoint_url) {
-        setEndpointUrl(nextDefaults.endpoint_url);
-      }
-      if (!modelName || modelName === prevDefaults.model_name) {
-        setModelName(nextDefaults.model_name);
-      }
-      if (costTier === prevDefaults.cost_tier) {
-        setCostTier(nextDefaults.cost_tier);
-      }
+      if (!endpointUrl || endpointUrl === prevDefaults.endpoint_url) setEndpointUrl(nextDefaults.endpoint_url);
+      if (!modelName || modelName === prevDefaults.model_name) setModelName(nextDefaults.model_name);
+      if (costTier === prevDefaults.cost_tier) setCostTier(nextDefaults.cost_tier);
     }
   }
 
@@ -496,28 +576,31 @@ function AgentFormModal({
 
     const payload: Record<string, unknown> = {
       name: name.trim(),
-      provider,
-      endpoint_url: endpointUrl.trim(),
-      model_name: modelName.trim(),
-      cost_tier: costTier,
+      agent_type: agentType,
       specialties: parsedSpecialties,
       system_prompt: systemPrompt.trim(),
     };
-    if (apiKey.trim()) {
-      payload.api_key = apiKey.trim();
+    if (slug.trim()) payload.slug = slug.trim();
+
+    if (agentType === "internal_llm") {
+      payload.provider = provider;
+      payload.endpoint_url = endpointUrl.trim();
+      payload.model_name = modelName.trim();
+      payload.cost_tier = costTier;
+      if (apiKey.trim()) payload.api_key = apiKey.trim();
     }
 
     try {
       const res = isEdit
-        ? await api<{ agent: RegisteredAgent }>(`/agents/${agent!.id}`, {
+        ? await api<{ agent: RegisteredAgent; api_token?: string }>(`/agents/${agent!.id}`, {
             method: "PATCH",
             body: { agent: payload },
           })
-        : await api<{ agent: RegisteredAgent }>("/agents", {
+        : await api<{ agent: RegisteredAgent; api_token?: string }>("/agents", {
             method: "POST",
             body: { agent: payload },
           });
-      onSaved(res.agent, !isEdit);
+      onSaved(res.agent, !isEdit, res.api_token);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Ajan kaydedilemedi.");
     } finally {
@@ -534,12 +617,12 @@ function AgentFormModal({
         <div className="flex items-center justify-between border-b border-zinc-200 px-5 py-3.5">
           <div>
             <h2 className="text-base font-semibold text-zinc-900">
-              {isEdit ? `Ajanı Düzenle: ${agent?.name}` : "Yeni Ajan Ekle"}
+              {isEdit ? `Ajanı Düzenle: ${agent?.name}` : "Yeni Harici Ajan Ekle"}
             </h2>
             <p className="text-xs text-zinc-500">
-              {isEdit
-                ? "Persona, uzmanlık veya model ayarlarını güncelleyin."
-                : "Yeni ajanlar 'Test Bekliyor' durumunda başlar; bağlantı testi geçince aktif olur."}
+              {agentType === "external_worker"
+                ? "Cursor, Claude Code (VS Code) veya Antigravity için tek seferlik Bearer token üretilir."
+                : "Doğrudan REST API çağrısı yapılan dahili LLM modeli ekleyin."}
             </p>
           </div>
           <button onClick={onClose} className="rounded p-1.5 text-zinc-500 hover:bg-zinc-100" aria-label="Kapat">
@@ -552,105 +635,134 @@ function AgentFormModal({
             <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{error}</div>
           )}
 
+          {!isEdit && (
+            <div className="grid grid-cols-2 gap-2 rounded-xl bg-zinc-100 p-1 text-xs">
+              <button
+                type="button"
+                onClick={() => setAgentType("external_worker")}
+                className={cx(
+                  "flex items-center justify-center gap-1.5 rounded-lg py-2 font-medium transition-colors",
+                  agentType === "external_worker" ? "bg-white text-zinc-900 shadow-sm" : "text-zinc-500 hover:text-zinc-800",
+                )}
+              >
+                <Laptop size={14} /> Harici Ajan (IDE / CLI)
+              </button>
+              <button
+                type="button"
+                onClick={() => setAgentType("internal_llm")}
+                className={cx(
+                  "flex items-center justify-center gap-1.5 rounded-lg py-2 font-medium transition-colors",
+                  agentType === "internal_llm" ? "bg-white text-zinc-900 shadow-sm" : "text-zinc-500 hover:text-zinc-800",
+                )}
+              >
+                <Cpu size={14} /> Dahili LLM API (Opsiyonel)
+              </button>
+            </div>
+          )}
+
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-medium text-zinc-700">Ajan Adı *</label>
               <input
                 required
                 className="input h-9"
-                placeholder="Örn: Kıdemli Backend Ajanı"
+                placeholder={agentType === "external_worker" ? "Örn: Cursor - Backend" : "Örn: Gemini Analist"}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
               />
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-zinc-700">Sağlayıcı *</label>
-              <select
-                className="input h-9"
-                value={provider}
-                onChange={(e) => handleProviderChange(e.target.value as AgentProvider)}
-              >
-                {PROVIDERS.map((p) => (
-                  <option key={p} value={p}>
-                    {AGENT_PROVIDER_LABEL[p]}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-medium text-zinc-700">Endpoint URL *</label>
-            <input
-              required
-              type="url"
-              className="input h-9 font-mono text-xs"
-              placeholder="https://api.openai.com/v1/chat/completions"
-              value={endpointUrl}
-              onChange={(e) => setEndpointUrl(e.target.value)}
-            />
-          </div>
-
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-zinc-700">Model Adı *</label>
+              <label className="mb-1 block text-xs font-medium text-zinc-700">
+                Slug <span className="font-normal text-zinc-400">(opsiyonel)</span>
+              </label>
               <input
-                required
                 className="input h-9 font-mono text-xs"
-                placeholder="Örn: gemini-2.0-flash"
-                value={modelName}
-                onChange={(e) => setModelName(e.target.value)}
+                placeholder="cursor-backend"
+                value={slug}
+                onChange={(e) => setSlug(e.target.value)}
               />
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs font-medium text-zinc-700">Maliyet Seviyesi</label>
-              <select
-                className="input h-9"
-                value={costTier}
-                onChange={(e) => setCostTier(e.target.value as AgentCostTier)}
-              >
-                {COST_TIERS.map((tier) => (
-                  <option key={tier} value={tier}>
-                    {AGENT_COST_TIER_META[tier].label}
-                  </option>
-                ))}
-              </select>
             </div>
           </div>
 
-          <div>
-            <label className="mb-1 block text-xs font-medium text-zinc-700">
-              API Key{" "}
-              {isEdit && agent?.has_api_key && (
-                <span className="font-normal text-zinc-400">
-                  (Mevcut: {agent.api_key_masked} · değiştirmek istemiyorsanız boş bırakın)
-                </span>
-              )}
-            </label>
-            <div className="relative">
-              <input
-                type={showKey ? "text" : "password"}
-                className="input h-9 pr-10 font-mono text-xs"
-                placeholder={isEdit ? "Yeni API anahtarı girmek için yazın..." : "sk-... / AIza... / gsk_..."}
-                value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
-                autoComplete="new-password"
-              />
-              <button
-                type="button"
-                onClick={() => setShowKey((v) => !v)}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600"
-                aria-label={showKey ? "Anahtarı gizle" : "Anahtarı göster"}
-              >
-                {showKey ? <EyeOff size={15} /> : <Eye size={15} />}
-              </button>
-            </div>
-            <p className="mt-1 text-[11px] text-zinc-400">
-              Anahtar sunucuda şifrelenerek saklanır ve hiçbir API yanıtında düz metin olarak dönmez.
-            </p>
-          </div>
+          {agentType === "internal_llm" && (
+            <>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-zinc-700">Sağlayıcı *</label>
+                  <select
+                    className="input h-9"
+                    value={provider}
+                    onChange={(e) => handleProviderChange(e.target.value as AgentProvider)}
+                  >
+                    {PROVIDERS.map((p) => (
+                      <option key={p} value={p}>
+                        {AGENT_PROVIDER_LABEL[p]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-zinc-700">Maliyet Seviyesi</label>
+                  <select
+                    className="input h-9"
+                    value={costTier}
+                    onChange={(e) => setCostTier(e.target.value as AgentCostTier)}
+                  >
+                    {COST_TIERS.map((tier) => (
+                      <option key={tier} value={tier}>
+                        {AGENT_COST_TIER_META[tier].label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-zinc-700">Endpoint URL *</label>
+                  <input
+                    required
+                    type="url"
+                    className="input h-9 font-mono text-xs"
+                    value={endpointUrl}
+                    onChange={(e) => setEndpointUrl(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-zinc-700">Model Adı *</label>
+                  <input
+                    required
+                    className="input h-9 font-mono text-xs"
+                    value={modelName}
+                    onChange={(e) => setModelName(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-zinc-700">API Key</label>
+                <div className="relative">
+                  <input
+                    type={showKey ? "text" : "password"}
+                    className="input h-9 pr-10 font-mono text-xs"
+                    placeholder={isEdit ? "Değiştirmek için yeni anahtar yazın..." : "sk-... / AIza..."}
+                    value={apiKey}
+                    onChange={(e) => setApiKey(e.target.value)}
+                    autoComplete="new-password"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowKey((v) => !v)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600"
+                    aria-label="Anahtarı göster/gizle"
+                  >
+                    {showKey ? <EyeOff size={15} /> : <Eye size={15} />}
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
 
           <div>
             <label className="mb-1 block text-xs font-medium text-zinc-700">
@@ -658,14 +770,17 @@ function AgentFormModal({
             </label>
             <input
               className="input h-9"
-              placeholder="backend, api, rapor, analiz"
+              placeholder="backend, rails, api, refactor"
               value={specialtiesInput}
               onChange={(e) => setSpecialtiesInput(e.target.value)}
             />
             {parsedSpecialties.length > 0 && (
               <div className="mt-1.5 flex flex-wrap gap-1">
                 {parsedSpecialties.map((tag) => (
-                  <span key={tag} className="rounded bg-lime-50 px-1.5 py-0.5 text-[11px] text-lime-800 border border-lime-200">
+                  <span
+                    key={tag}
+                    className="rounded border border-lime-200 bg-lime-50 px-1.5 py-0.5 text-[11px] text-lime-800"
+                  >
                     #{tag}
                   </span>
                 ))}
@@ -678,7 +793,7 @@ function AgentFormModal({
             <textarea
               rows={4}
               className="textarea text-xs leading-relaxed"
-              placeholder="Sen kıdemli bir Backend Engineer'sın. API tasarımlarını güvenli, ölçeklenebilir ve test edilebilir biçimde hazırlarsın..."
+              placeholder="Sen kıdemli bir Backend Engineer'sın. Rails API, PostgreSQL migration ve test yazımında uzman olarak güvenli ve temiz kod üretirsin..."
               value={systemPrompt}
               onChange={(e) => setSystemPrompt(e.target.value)}
             />
@@ -689,11 +804,124 @@ function AgentFormModal({
               Vazgeç
             </Button>
             <Button type="submit" variant="primary" disabled={submitting}>
-              {submitting ? "Kaydediliyor..." : isEdit ? "Değişiklikleri Kaydet" : "Ajanı Ekle"}
+              {submitting ? "Kaydediliyor..." : isEdit ? "Değişiklikleri Kaydet" : "Ajanı Oluştur & Token Üret"}
             </Button>
           </div>
         </form>
       </div>
+    </div>
+  );
+}
+
+function TokenRevealModal({
+  agent,
+  token,
+  onClose,
+}: {
+  agent: RegisteredAgent;
+  token: string;
+  onClose: () => void;
+}) {
+  const [copied, setCopied] = useState<string | null>(null);
+
+  const workerCmdUnix = `JOKERAI_API_URL="${API_URL}" JOKERAI_AGENT_TOKEN="${token}" node scripts/agent_worker.js`;
+  const workerCmdPs = `$env:JOKERAI_API_URL="${API_URL}"; $env:JOKERAI_AGENT_TOKEN="${token}"; node scripts/agent_worker.js`;
+  const curlCmd = `curl -X POST "${API_URL}/api/external_agents/heartbeat" -H "Authorization: Bearer ${token}"`;
+
+  async function copy(label: string, text: string) {
+    await navigator.clipboard.writeText(text).catch(() => undefined);
+    setCopied(label);
+    setTimeout(() => setCopied(null), 1800);
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={onClose}>
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-2xl overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-2xl"
+      >
+        <div className="flex items-center justify-between border-b border-zinc-200 bg-zinc-900 px-5 py-4 text-white">
+          <div className="flex items-center gap-2">
+            <KeyRound size={18} className="text-lime-400" />
+            <div>
+              <h2 className="text-sm font-semibold">Harici Ajan Oluşturuldu: {agent.name}</h2>
+              <p className="text-xs text-zinc-400">Bu Bearer token güvenlik gereği yalnızca bir kez gösterilir.</p>
+            </div>
+          </div>
+          <button onClick={onClose} className="rounded p-1 text-zinc-400 hover:bg-white/10 hover:text-white">
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="space-y-4 p-5 text-xs">
+          <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900">
+            Token&apos;ı şimdi kopyalayıp güvenli bir yere kaydedin. Pencere kapandıktan sonra ham token bir daha görüntülenemez.
+          </div>
+
+          <CopyBlock
+            label="Tek Seferlik Bearer Token (JOKERAI_AGENT_TOKEN)"
+            code={token}
+            copied={copied === "token"}
+            onCopy={() => copy("token", token)}
+          />
+
+          <CopyBlock
+            label="Worker Başlatma (macOS / Linux / Git Bash)"
+            code={workerCmdUnix}
+            copied={copied === "unix"}
+            onCopy={() => copy("unix", workerCmdUnix)}
+          />
+
+          <CopyBlock
+            label="Worker Başlatma (Windows PowerShell)"
+            code={workerCmdPs}
+            copied={copied === "ps"}
+            onCopy={() => copy("ps", workerCmdPs)}
+          />
+
+          <CopyBlock
+            label="Hızlı Heartbeat Testi (curl)"
+            code={curlCmd}
+            copied={copied === "curl"}
+            onCopy={() => copy("curl", curlCmd)}
+          />
+
+          <div className="flex justify-end pt-2">
+            <Button variant="primary" size="sm" onClick={onClose}>
+              Kaydettim, Kapat
+            </Button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function CopyBlock({
+  label,
+  code,
+  copied,
+  onCopy,
+}: {
+  label: string;
+  code: string;
+  copied: boolean;
+  onCopy: () => void;
+}) {
+  return (
+    <div>
+      <div className="mb-1 flex items-center justify-between">
+        <span className="font-medium text-zinc-700">{label}</span>
+        <button
+          type="button"
+          onClick={onCopy}
+          className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium text-zinc-600 hover:bg-zinc-100"
+        >
+          {copied ? <Check size={12} className="text-emerald-600" /> : <Copy size={12} />}
+          {copied ? "Kopyalandı" : "Kopyala"}
+        </button>
+      </div>
+      <pre className="overflow-x-auto rounded-lg bg-zinc-900 p-2.5 font-mono text-[11px] text-lime-300">{code}</pre>
     </div>
   );
 }

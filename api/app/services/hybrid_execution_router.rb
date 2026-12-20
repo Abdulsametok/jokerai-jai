@@ -1,10 +1,10 @@
 # Hybrid decision engine & dynamic agent orchestrator:
 #   1. repeatable       — Deterministic template / approved-artifact reuse (0 tokens)
-#   2. direct_agent     — Task's explicitly assigned active agent (`assigned_agent_id`)
-#   3. dynamic_pool     — Active registered agents filtered by specialty & cost_tier
-#                         (free tier preferred for simple tasks; specialty-matched active
-#                          agent for complex/revision tasks; human_handoff if none fits)
-#   4. legacy fallback  — When no Agent records exist in the registry, preserves the
+#   2. external_worker  — Local/IDE coding agents (Cursor, Claude Code, Antigravity)
+#                         via Pull-Queue (`queued_for_agent`) when heartbeat is fresh (<= 2 min)
+#   3. internal_llm     — Active push-based LLM agents filtered by specialty & cost_tier
+#   4. human_handoff    — Honest handoff when no suitable/online agent exists
+#   5. legacy fallback  — When no Agent records exist in the registry, preserves the
 #                         classic light_generative / deep_generative routing.
 #
 # Designed to be pure (no DB writes) and compatible with both ActiveRecord Task/Agent
@@ -20,6 +20,8 @@ class HybridExecutionRouter
     :fallback_candidates,
     keyword_init: true
   )
+
+  HEARTBEAT_TIMEOUT_SECONDS = 120
 
   ROUTINE_PATTERNS = [
     /\bhaftalık\s+(?:durum|ar-?ge|sprint|deney|operasyon|ilerleme)?\s*(?:özet|rapor)/i,
@@ -44,8 +46,8 @@ class HybridExecutionRouter
     "analysis" => %w[analiz analysis rapor veri data metrik],
     "draft" => %w[taslak draft plan prosedur dokuman rapor],
     "content" => %w[icerik content duyuru iletisim metin eposta pazarlama],
-    "integration" => %w[entegrasyon integration api backend webhook teknik mimari],
-    "checklist" => %w[kontrol checklist operasyon surec]
+    "integration" => %w[entegrasyon integration api backend webhook teknik mimari rails],
+    "checklist" => %w[kontrol checklist operasyon surec test]
   }.freeze
 
   WILDCARD_SPECIALTIES = %w[genel general all *].freeze
@@ -61,7 +63,7 @@ class HybridExecutionRouter
   TITLE_SIMILARITY_THRESHOLD = 0.6
 
   class << self
-    def decide(task:, comments: [], dependency_artifacts: [], revision_of: nil, approved_templates: nil, agents: nil)
+    def decide(task:, comments: [], dependency_artifacts: [], revision_of: nil, approved_templates: nil, agents: nil, now: Time.now)
       title = read_field(task, :title).to_s
       description = read_field(task, :description).to_s
       agent_kind = read_field(task, :agent_kind).to_s
@@ -71,6 +73,20 @@ class HybridExecutionRouter
       is_revision = revision_of.present? || has_rejected_history?(task)
       is_complex = is_revision || dep_count >= 2 || agent_kind == "integration" ||
         COMPLEX_PATTERNS.any? { |pat| pat.match?(combined_text) }
+
+      dynamic_pool = resolve_agent_pool(agents)
+      assigned = dynamic_pool.nil? ? nil : find_assigned_agent(task, dynamic_pool)
+
+      # If explicitly assigned to an external worker, route to the external pull-queue check
+      # instead of short-circuiting to repeatable templates.
+      if assigned && external_worker?(assigned)
+        return route_direct_external_worker(
+          assigned: assigned,
+          combined_text: combined_text,
+          agent_kind: agent_kind,
+          now: now
+        )
+      end
 
       # Tier 1: Repeatable / Deterministic Engine (0 tokens) — preserved for non-complex routine/template tasks.
       unless is_complex
@@ -100,17 +116,18 @@ class HybridExecutionRouter
         end
       end
 
-      # Dynamic Agent Registry routing (when agents exist or are passed explicitly).
-      dynamic_pool = resolve_agent_pool(agents)
+      # Dynamic Agent Registry routing (external workers + internal LLM agents).
       unless dynamic_pool.nil?
         return decide_from_dynamic_pool(
           task: task,
           pool: dynamic_pool,
+          assigned: assigned,
           combined_text: combined_text,
           agent_kind: agent_kind,
           dep_count: dep_count,
           is_revision: is_revision,
-          is_complex: is_complex
+          is_complex: is_complex,
+          now: now
         )
       end
 
@@ -121,6 +138,10 @@ class HybridExecutionRouter
         agent_kind: agent_kind,
         combined_text: combined_text
       )
+    end
+
+    def matching_specialties_for(agent, text:, agent_kind:)
+      matching_specialties(agent, text: text, agent_kind: agent_kind)
     end
 
     private
@@ -135,17 +156,50 @@ class HybridExecutionRouter
       nil
     end
 
-    def decide_from_dynamic_pool(task:, pool:, combined_text:, agent_kind:, dep_count:, is_revision:, is_complex:)
-      active_agents = pool.select { |a| read_field(a, :status).to_s == "active" }
+    def route_direct_external_worker(assigned:, combined_text:, agent_kind:, now:)
+      eff = effective_external_status(assigned, now: now)
+      name = read_field(assigned, :name)
+      slug = read_field(assigned, :slug)
 
-      # Rule 3: Direct assignment — if task has assigned_agent_id and that agent is active, select it directly.
-      assigned = find_assigned_agent(task, pool)
-      if assigned && read_field(assigned, :status).to_s == "active"
+      if %w[online busy].include?(eff)
+        matched_specs = matching_specialties(assigned, text: combined_text, agent_kind: agent_kind)
+        spec_note = matched_specs.any? ? " · eşleşen uzmanlık: #{matched_specs.join(', ')}" : ""
+        state_note = eff == "busy" ? " (mevcut işi bitince kuyruktan alacak)" : ""
+        return Decision.new(
+          mode: "external_worker",
+          reason: "Göreve doğrudan atanan harici ajan '#{name}' (#{slug}) çevrimiçi olduğu için pull kuyruğuna (queued_for_agent) alındı#{spec_note}#{state_note}.",
+          confidence: 0.98,
+          matched_template: nil,
+          selected_agent: assigned,
+          matched_specialties: matched_specs,
+          fallback_candidates: []
+        )
+      end
+
+      status_desc = eff == "disabled" ? "devre dışı" : "çevrimdışı (son 2 dakikada heartbeat alınmadı)"
+      Decision.new(
+        mode: "human_handoff",
+        reason: "Göreve atanan harici ajan '#{name}' (#{slug}) şu an #{status_desc} olduğu için doğrudan görev başlatılmadı; lütfen lokal worker bağlantısını açın veya görevi başka bir ajana/üyeye atayın.",
+        confidence: 0.96,
+        matched_template: nil,
+        selected_agent: nil,
+        matched_specialties: [],
+        fallback_candidates: []
+      )
+    end
+
+    def decide_from_dynamic_pool(task:, pool:, assigned:, combined_text:, agent_kind:, dep_count:, is_revision:, is_complex:, now:)
+      internal_pool = pool.reject { |a| external_worker?(a) }
+      external_pool = pool.select { |a| external_worker?(a) }
+
+      # 1) Directly assigned active internal LLM agent
+      if assigned && !external_worker?(assigned) && read_field(assigned, :status).to_s == "active"
+        active_internals = internal_pool.select { |a| read_field(a, :status).to_s == "active" }
         matched_specs = matching_specialties(assigned, text: combined_text, agent_kind: agent_kind)
         tier = read_field(assigned, :cost_tier).to_s.presence || "free"
         mode = (is_complex || tier == "high") ? "deep_generative" : "light_generative"
         spec_note = matched_specs.any? ? " · eşleşen uzmanlık: #{matched_specs.join(', ')}" : ""
-        fallbacks = free_fallback_candidates(active_agents, exclude: assigned, text: combined_text, agent_kind: agent_kind)
+        fallbacks = free_fallback_candidates(active_internals, exclude: assigned, text: combined_text, agent_kind: agent_kind)
 
         return Decision.new(
           mode: mode,
@@ -158,6 +212,42 @@ class HybridExecutionRouter
         )
       end
 
+      # 2) Online external worker matching task specialties (Pull-Queue)
+      online_externals = external_pool.select { |a| %w[online busy].include?(effective_external_status(a, now: now)) }
+      if online_externals.any?
+        scored_ext = online_externals.map do |agent|
+          specs = normalize_specialties(read_field(agent, :specialties))
+          matched = matching_specialties(agent, text: combined_text, agent_kind: agent_kind)
+          eff = effective_external_status(agent, now: now)
+          {
+            agent: agent,
+            matched: matched,
+            wildcard: (specs & WILDCARD_SPECIALTIES).any?,
+            busy_rank: eff == "online" ? 0 : 1,
+            id: read_field(agent, :id).to_i
+          }
+        end
+
+        matching_ext = scored_ext.select { |s| s[:matched].any? || s[:wildcard] }
+        if matching_ext.any?
+          chosen = matching_ext.min_by { |s| [ s[:matched].any? ? 0 : 1, -s[:matched].size, s[:busy_rank], s[:id] ] }
+          agent = chosen[:agent]
+          spec_text = chosen[:matched].any? ? "uzmanlık eşleşmesi (#{chosen[:matched].join(', ')})" : "genel uzmanlık kapsamı"
+          return Decision.new(
+            mode: "external_worker",
+            reason: "Çevrimiçi harici ajan '#{read_field(agent, :name)}' (#{read_field(agent, :slug)}) #{spec_text} ile eşleştiği için görev harici kuyruğa (queued_for_agent) alındı.",
+            confidence: 0.94,
+            matched_template: nil,
+            selected_agent: agent,
+            matched_specialties: chosen[:matched],
+            fallback_candidates: []
+          )
+        end
+      end
+
+      # 3) Active internal LLM agent pool
+      active_agents = internal_pool.select { |a| read_field(a, :status).to_s == "active" }
+
       inactive_assigned_note =
         if assigned
           " (Doğrudan atanan '#{read_field(assigned, :name)}' ajanı aktif olmadığı için havuzdan seçim yapıldı.)"
@@ -165,11 +255,10 @@ class HybridExecutionRouter
           ""
         end
 
-      # Rule 4: Filter only status == 'active' agents.
       if active_agents.empty?
         return Decision.new(
           mode: "human_handoff",
-          reason: "Aktif ve bağlantı testinden geçmiş bir ajan bulunamadığı için görev insana devredildi.#{inactive_assigned_note}",
+          reason: "Çevrimiçi harici ajan veya aktif iç LLM ajanı bulunamadığı için görev insana devredildi.#{inactive_assigned_note}",
           confidence: 0.95,
           matched_template: nil,
           selected_agent: nil,
@@ -192,7 +281,6 @@ class HybridExecutionRouter
       end
 
       if is_complex
-        # Rule 4c: Complex/revision tasks require an active agent with matching expertise; otherwise hand off to human.
         expert_candidates = scored.select { |s| s[:matched].any? || s[:wildcard] }
         if expert_candidates.empty?
           context_label = is_revision ? "revizyon" : "karmaşık"
@@ -240,7 +328,6 @@ class HybridExecutionRouter
         )
       end
 
-      # Rule 4b: Simple/summary tasks — prioritize active agents with cost_tier == 'free', then specialty match & latency.
       free_candidates = scored.select { |s| s[:cost_tier] == "free" }
       candidates_to_rank = free_candidates.any? ? free_candidates : scored
       chosen = candidates_to_rank.min_by do |s|
@@ -267,6 +354,32 @@ class HybridExecutionRouter
         matched_specialties: chosen[:matched],
         fallback_candidates: fallbacks
       )
+    end
+
+    def external_worker?(agent)
+      type = read_field(agent, :agent_type).to_s
+      return true if type == "external_worker"
+      return false if type == "internal_llm"
+
+      # Backward compatibility for plain test hashes without agent_type
+      read_field(agent, :provider).blank? && read_field(agent, :endpoint_url).blank?
+    end
+
+    def effective_external_status(agent, now:)
+      return agent.effective_status(reference_time: now) if agent.respond_to?(:effective_status)
+
+      raw = read_field(agent, :status).to_s
+      return "disabled" if raw == "disabled"
+
+      hb = read_field(agent, :last_heartbeat_at)
+      return "offline" if hb.nil?
+
+      hb_time = hb.is_a?(Time) ? hb : Time.parse(hb.to_s)
+      return "offline" if (now.to_f - hb_time.to_f) > HEARTBEAT_TIMEOUT_SECONDS
+
+      %w[online busy].include?(raw) ? raw : "offline"
+    rescue StandardError
+      "offline"
     end
 
     def decide_legacy(is_revision:, dep_count:, agent_kind:, combined_text:)

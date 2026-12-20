@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_20_010000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_20_020000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -53,20 +53,29 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_20_010000) do
 
   create_table "agents", force: :cascade do |t|
     t.string "name", null: false
-    t.string "provider", null: false
-    t.string "endpoint_url", null: false
+    t.string "slug", null: false
+    t.string "agent_type", default: "external_worker", null: false
+    t.string "provider"
+    t.string "endpoint_url"
     t.string "api_key_encrypted"
-    t.string "model_name", null: false
+    t.string "api_token_digest", null: false
+    t.string "model_name"
     t.text "system_prompt"
     t.string "cost_tier", default: "free", null: false
     t.jsonb "specialties", default: [], null: false
-    t.string "status", default: "pending_test", null: false
+    t.string "status", default: "offline", null: false
+    t.datetime "last_heartbeat_at"
+    t.bigint "current_task_id"
     t.datetime "last_health_check_at"
     t.integer "avg_latency_ms"
     t.text "last_error_message"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.index ["agent_type"], name: "index_agents_on_agent_type"
+    t.index ["api_token_digest"], name: "index_agents_on_api_token_digest", unique: true
+    t.index ["current_task_id"], name: "index_agents_on_current_task_id"
     t.index ["provider"], name: "index_agents_on_provider"
+    t.index ["slug"], name: "index_agents_on_slug", unique: true
     t.index ["status", "cost_tier"], name: "index_agents_on_status_and_cost_tier"
     t.index ["status"], name: "index_agents_on_status"
   end
@@ -372,7 +381,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_20_010000) do
     t.decimal "estimated_hours", precision: 5, scale: 1
     t.string "effort_size"
     t.bigint "assigned_agent_id"
+    t.string "external_execution_status", default: "unassigned", null: false
+    t.text "agent_result_summary"
+    t.jsonb "agent_artifacts", default: [], null: false
     t.index ["assigned_agent_id"], name: "index_tasks_on_assigned_agent_id"
+    t.index ["external_execution_status", "assigned_agent_id"], name: "index_tasks_on_external_status_and_agent"
     t.index ["assignee_id", "completed_at"], name: "index_tasks_on_assignee_id_and_completed_at"
     t.index ["assignee_id"], name: "index_tasks_on_assignee_id"
     t.index ["creator_id"], name: "index_tasks_on_creator_id"
@@ -424,6 +437,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_20_010000) do
   add_foreign_key "agent_runs", "goals", on_delete: :nullify
   add_foreign_key "agent_runs", "tasks", on_delete: :nullify
   add_foreign_key "agent_runs", "users", on_delete: :nullify
+  add_foreign_key "agents", "tasks", column: "current_task_id", on_delete: :nullify
   add_foreign_key "artifacts", "agent_runs", on_delete: :nullify
   add_foreign_key "artifacts", "tasks", on_delete: :cascade
   add_foreign_key "artifacts", "users", column: "reviewed_by_id", on_delete: :nullify

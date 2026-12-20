@@ -8,19 +8,23 @@ import {
   Check,
   Clock,
   Cpu,
+  ExternalLink,
+  FileCode2,
   Hand,
   Coins,
+  Laptop,
   RotateCcw,
   ShieldAlert,
   Sparkles,
 } from "lucide-react";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import type { AgentRunSummary, Artifact, ExecutionMode, TaskDetail } from "@/lib/types";
 import {
   AGENT_COST_TIER_META,
   AGENT_KIND_LABEL,
   AGENT_PROVIDER_LABEL,
   EXECUTION_MODE_META,
+  EXTERNAL_EXECUTION_STATUS_META,
   formatDateTime,
 } from "@/lib/format";
 import { Button, Spinner, cx } from "../ui";
@@ -37,10 +41,12 @@ export function AgentPanel({ task, onChange }: { task: TaskDetail; onChange: () 
   const [feedback, setFeedback] = useState("");
   const [rejecting, setRejecting] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [showHistory, setShowHistory] = useState(false);
 
   if (
     !task.agent_executable &&
+    !task.assigned_agent &&
     task.artifacts.length === 0 &&
     !task.latest_agent_run &&
     task.agent_state !== "blocked" &&
@@ -51,17 +57,27 @@ export function AgentPanel({ task, onChange }: { task: TaskDetail; onChange: () 
 
   const latest = task.artifacts[task.artifacts.length - 1] as Artifact | undefined;
   const history = task.artifacts.slice(0, -1).reverse();
-  const working = task.agent_state === "queued" || task.agent_state === "working";
+  const extStatus = task.external_execution_status ?? "unassigned";
+  const isExternalFlow =
+    task.assigned_agent?.agent_type === "external_worker" || extStatus !== "unassigned";
+  const working =
+    task.agent_state === "queued" ||
+    task.agent_state === "working" ||
+    extStatus === "queued_for_agent" ||
+    extStatus === "in_progress_by_agent";
   const blocked = task.agent_state === "blocked";
   const needsHuman = task.agent_state === "needs_human";
 
   async function call(path: string, body?: unknown) {
     setBusy(true);
+    setActionError(null);
     try {
       await api(path, { method: "POST", body });
       setFeedback("");
       setRejecting(false);
       onChange();
+    } catch (e) {
+      setActionError(e instanceof ApiError ? e.message : "İşlem başlatılamadı.");
     } finally {
       setBusy(false);
     }
@@ -87,10 +103,79 @@ export function AgentPanel({ task, onChange }: { task: TaskDetail; onChange: () 
       </div>
 
       <div className="space-y-3 p-4">
-        {working && <Spinner label="JokerAI bu görevi yürütüyor, çıktı birazdan onayına gelecek..." />}
+        {actionError && (
+          <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">{actionError}</div>
+        )}
+
+        {isExternalFlow && extStatus !== "unassigned" && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-indigo-200 bg-indigo-50/70 px-3 py-2 text-xs text-indigo-900">
+            <span className="inline-flex items-center gap-1.5 font-medium">
+              <Laptop size={14} className="text-indigo-600" />
+              Harici Ajan Durumu{task.assigned_agent ? ` (${task.assigned_agent.name})` : ""}:
+            </span>
+            <span
+              className={cx(
+                "rounded-full border px-2 py-0.5 text-[11px] font-semibold",
+                EXTERNAL_EXECUTION_STATUS_META[extStatus].badgeClass,
+              )}
+            >
+              {EXTERNAL_EXECUTION_STATUS_META[extStatus].label}
+            </span>
+          </div>
+        )}
+
+        {working && (
+          <Spinner
+            label={
+              extStatus === "queued_for_agent"
+                ? `${task.assigned_agent?.name ?? "Harici ajan"} kuyrukta — lokal worker'ın görevi çekmesi bekleniyor...`
+                : extStatus === "in_progress_by_agent"
+                  ? `${task.assigned_agent?.name ?? "Harici ajan"} yerel ortamda bu görev üzerinde çalışıyor...`
+                  : "JokerAI bu görevi yürütüyor, çıktı birazdan onayına gelecek..."
+            }
+          />
+        )}
 
         {!working && task.latest_agent_run && (
           <DecisionTransparencyCard run={task.latest_agent_run} />
+        )}
+
+        {!working && (task.agent_result_summary || (task.agent_artifacts && task.agent_artifacts.length > 0)) && (
+          <div className="space-y-2 rounded-lg border border-indigo-200 bg-white p-3 text-xs">
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-indigo-700">
+              <FileCode2 size={13} /> Harici Ajan Özeti &amp; Değişiklikler
+            </div>
+            {task.agent_result_summary && (
+              <p className="whitespace-pre-wrap leading-relaxed text-zinc-700">{task.agent_result_summary}</p>
+            )}
+            {task.agent_artifacts && task.agent_artifacts.length > 0 && (
+              <ul className="space-y-1 border-t border-zinc-100 pt-2">
+                {task.agent_artifacts.map((item, idx) => (
+                  <li key={idx} className="flex flex-wrap items-center gap-2 text-[11px] text-zinc-700">
+                    <span className="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[10px] uppercase text-zinc-500">
+                      {item.kind ?? "artifact"}
+                    </span>
+                    {item.url ? (
+                      <a
+                        href={item.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 font-medium text-indigo-700 hover:underline"
+                      >
+                        {item.label || item.title || item.url}
+                        <ExternalLink size={11} />
+                      </a>
+                    ) : (
+                      <code className="rounded bg-zinc-50 px-1.5 py-0.5 text-zinc-800">
+                        {item.path || item.label || item.title || item.content}
+                      </code>
+                    )}
+                    {item.summary && <span className="text-zinc-500">— {item.summary}</span>}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         )}
 
         {!working && blocked && (
@@ -276,7 +361,9 @@ function DecisionTransparencyCard({ run }: { run: AgentRunSummary }) {
               {agent.name}
             </span>
             <span className="rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] font-medium text-zinc-600">
-              {AGENT_PROVIDER_LABEL[agent.provider] ?? agent.provider}
+              {agent.agent_type === "external_worker"
+                ? `Harici Worker · ${agent.slug}`
+                : (agent.provider && AGENT_PROVIDER_LABEL[agent.provider]) || agent.provider}
             </span>
             {agent.specialties.length > 0 && (
               <div className="flex flex-wrap items-center gap-1">

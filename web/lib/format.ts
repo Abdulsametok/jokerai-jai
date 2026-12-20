@@ -1,4 +1,11 @@
-import type { AgentCostTier, AgentProvider, AgentStatus, ExecutionMode, Priority } from "./types";
+import type {
+  AgentCostTier,
+  AgentProvider,
+  AgentStatus,
+  ExecutionMode,
+  ExternalExecutionStatus,
+  Priority,
+} from "./types";
 
 const dateFmt = new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "short" });
 const dateTimeFmt = new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -114,6 +121,11 @@ export const EXECUTION_MODE_META: Record<
     badgeClass: "bg-red-100 text-red-800 border-red-200",
     boxClass: "border-red-200 bg-red-50/70",
   },
+  external_worker: {
+    label: "Harici Ajan (IDE / Local Worker)",
+    badgeClass: "bg-indigo-100 text-indigo-800 border-indigo-200",
+    boxClass: "border-indigo-200 bg-indigo-50/60",
+  },
 };
 
 export const AGENT_PROVIDER_LABEL: Record<AgentProvider, string> = {
@@ -186,6 +198,26 @@ export const AGENT_STATUS_META: Record<
   AgentStatus,
   { label: string; badgeClass: string; dotClass: string }
 > = {
+  online: {
+    label: "Çevrimiçi",
+    badgeClass: "bg-emerald-100 text-emerald-800 border-emerald-200",
+    dotClass: "bg-emerald-500",
+  },
+  busy: {
+    label: "Çalışıyor",
+    badgeClass: "bg-blue-100 text-blue-800 border-blue-200",
+    dotClass: "bg-blue-500",
+  },
+  offline: {
+    label: "Çevrimdışı",
+    badgeClass: "bg-zinc-100 text-zinc-600 border-zinc-200",
+    dotClass: "bg-zinc-400",
+  },
+  disabled: {
+    label: "Devre Dışı",
+    badgeClass: "bg-red-50 text-red-700 border-red-200",
+    dotClass: "bg-red-400",
+  },
   active: {
     label: "Aktif",
     badgeClass: "bg-emerald-100 text-emerald-800 border-emerald-200",
@@ -205,5 +237,31 @@ export const AGENT_STATUS_META: Record<
     label: "Pasif",
     badgeClass: "bg-zinc-100 text-zinc-600 border-zinc-200",
     dotClass: "bg-zinc-400",
+  },
+};
+
+export const EXTERNAL_EXECUTION_STATUS_META: Record<
+  ExternalExecutionStatus,
+  { label: string; badgeClass: string }
+> = {
+  unassigned: {
+    label: "Atanmadı",
+    badgeClass: "bg-zinc-100 text-zinc-600 border-zinc-200",
+  },
+  queued_for_agent: {
+    label: "Sırada",
+    badgeClass: "bg-amber-100 text-amber-900 border-amber-200",
+  },
+  in_progress_by_agent: {
+    label: "Çalışıyor",
+    badgeClass: "bg-blue-100 text-blue-800 border-blue-200",
+  },
+  awaiting_review: {
+    label: "İnsan Onayı Bekliyor",
+    badgeClass: "bg-lime-100 text-lime-900 border-lime-300",
+  },
+  failed: {
+    label: "Başarısız / İnsan Devri",
+    badgeClass: "bg-red-100 text-red-800 border-red-200",
   },
 };

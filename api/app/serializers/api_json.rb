@@ -85,6 +85,9 @@ module ApiJson
       agent_executable: task.agent_executable,
       agent_kind: task.agent_kind,
       agent_state: task.agent_state,
+      external_execution_status: task.external_execution_status,
+      agent_result_summary: task.agent_result_summary,
+      agent_artifacts: Array(task.agent_artifacts),
       latest_artifact_status: latest&.status,
       created_at: task.created_at
     }
@@ -164,6 +167,8 @@ module ApiJson
     {
       id: agent.id,
       name: agent.name,
+      slug: agent.slug,
+      agent_type: agent.agent_type,
       provider: agent.provider,
       endpoint_url: agent.endpoint_url,
       has_api_key: agent.has_api_key?,
@@ -173,7 +178,11 @@ module ApiJson
       role_summary: agent.role_summary,
       cost_tier: agent.cost_tier,
       specialties: Array(agent.specialties),
-      status: agent.status,
+      status: agent.effective_status,
+      raw_status: agent.status,
+      last_heartbeat_at: agent.last_heartbeat_at,
+      current_task_id: agent.current_task_id,
+      current_task: agent.current_task && { id: agent.current_task.id, title: agent.current_task.title },
       last_health_check_at: agent.last_health_check_at,
       avg_latency_ms: agent.avg_latency_ms,
       last_error_message: agent.last_error_message,
@@ -188,12 +197,16 @@ module ApiJson
     {
       id: agent.id,
       name: agent.name,
+      slug: agent.slug,
+      agent_type: agent.agent_type,
       provider: agent.provider,
       model_name: agent.model_name,
       cost_tier: agent.cost_tier,
       specialties: Array(agent.specialties),
       role_summary: agent.role_summary,
-      status: agent.status,
+      status: agent.effective_status,
+      last_heartbeat_at: agent.last_heartbeat_at,
+      current_task_id: agent.current_task_id,
       avg_latency_ms: agent.avg_latency_ms
     }
   end

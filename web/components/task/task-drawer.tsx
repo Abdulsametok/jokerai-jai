@@ -9,6 +9,7 @@ import {
   AGENT_COST_TIER_META,
   AGENT_KIND_LABEL,
   AGENT_PROVIDER_LABEL,
+  AGENT_STATUS_META,
   PRIORITY_LABEL,
   formatDateTime,
 } from "@/lib/format";
@@ -41,10 +42,14 @@ export function TaskDrawer({
   const { data: projectData } = useApi<{ project: ProjectDetail }>(
     !membersProp && task ? `/projects/${task.project.id}` : null,
   );
-  const { data: agentsData } = useApi<{ agents: RegisteredAgent[] }>("/agents?status=active");
+  const { data: agentsData } = useApi<{ agents: RegisteredAgent[] }>("/agents", {
+    refreshInterval: 15000,
+  });
   const members = membersProp ?? projectData?.project.members ?? [];
   const sections = sectionsProp ?? projectData?.project.sections ?? [];
-  const activeAgents = agentsData?.agents ?? [];
+  const allAgents = (agentsData?.agents ?? []).filter((a) => a.status !== "disabled" && a.status !== "inactive");
+  const externalAgents = allAgents.filter((a) => a.agent_type === "external_worker");
+  const activeInternalAgents = allAgents.filter((a) => a.agent_type === "internal_llm" && a.status === "active");
 
   const assigneeSelectValue = task?.assigned_agent
     ? `agent:${task.assigned_agent.id}`
@@ -52,8 +57,10 @@ export function TaskDrawer({
       ? `user:${task.assignee.id}`
       : "";
 
-  const assignedAgentNotInActiveList =
-    task?.assigned_agent && !activeAgents.some((a) => a.id === task.assigned_agent!.id)
+  const assignedAgentNotInList =
+    task?.assigned_agent &&
+    !externalAgents.some((a) => a.id === task.assigned_agent!.id) &&
+    !activeInternalAgents.some((a) => a.id === task.assigned_agent!.id)
       ? task.assigned_agent
       : null;
 
@@ -154,19 +161,29 @@ export function TaskDrawer({
                       </option>
                     ))}
                   </optgroup>
-                  {(activeAgents.length > 0 || assignedAgentNotInActiveList) && (
-                    <optgroup label="Aktif AI Ajanları">
-                      {assignedAgentNotInActiveList && (
+                  {(externalAgents.length > 0 || assignedAgentNotInList) && (
+                    <optgroup label="Harici Ajanlar (Cursor / Claude / Antigravity)">
+                      {assignedAgentNotInList && (
                         <option
-                          key={`agent-${assignedAgentNotInActiveList.id}`}
-                          value={`agent:${assignedAgentNotInActiveList.id}`}
+                          key={`agent-${assignedAgentNotInList.id}`}
+                          value={`agent:${assignedAgentNotInList.id}`}
                         >
-                          [Ajan · {assignedAgentNotInActiveList.status}] {assignedAgentNotInActiveList.name}
+                          [{AGENT_STATUS_META[assignedAgentNotInList.status]?.label ?? assignedAgentNotInList.status}]{" "}
+                          {assignedAgentNotInList.name}
                         </option>
                       )}
-                      {activeAgents.map((a) => (
+                      {externalAgents.map((a) => (
                         <option key={`agent-${a.id}`} value={`agent:${a.id}`}>
-                          [Ajan · {AGENT_COST_TIER_META[a.cost_tier].shortLabel}] {a.name} ({a.model_name})
+                          [{AGENT_STATUS_META[a.status]?.label ?? a.status}] {a.name} ({a.slug})
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {activeInternalAgents.length > 0 && (
+                    <optgroup label="Aktif Dahili LLM Ajanları">
+                      {activeInternalAgents.map((a) => (
+                        <option key={`agent-${a.id}`} value={`agent:${a.id}`}>
+                          [LLM · {AGENT_COST_TIER_META[a.cost_tier].shortLabel}] {a.name} ({a.model_name})
                         </option>
                       ))}
                     </optgroup>
@@ -177,15 +194,33 @@ export function TaskDrawer({
                     <span className="inline-flex items-center gap-1 rounded bg-zinc-900 px-1.5 py-0.5 font-medium text-lime-400">
                       <Bot size={11} /> {task.assigned_agent.name}
                     </span>
-                    <span>
-                      {AGENT_PROVIDER_LABEL[task.assigned_agent.provider] ?? task.assigned_agent.provider} ·{" "}
-                      <code>{task.assigned_agent.model_name}</code>
+                    <span
+                      className={cx(
+                        "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold",
+                        (AGENT_STATUS_META[task.assigned_agent.status] ?? AGENT_STATUS_META.offline).badgeClass,
+                      )}
+                    >
+                      <span
+                        className={cx(
+                          "h-1.5 w-1.5 rounded-full",
+                          (AGENT_STATUS_META[task.assigned_agent.status] ?? AGENT_STATUS_META.offline).dotClass,
+                        )}
+                      />
+                      {(AGENT_STATUS_META[task.assigned_agent.status] ?? AGENT_STATUS_META.offline).label}
                     </span>
-                    {task.assigned_agent.status !== "active" && (
-                      <span className="rounded bg-amber-100 px-1.5 py-0.5 text-amber-800">
-                        Ajan aktif değil (havuzdan yedek seçilebilir)
+                    {task.assigned_agent.agent_type === "internal_llm" && task.assigned_agent.provider && (
+                      <span>
+                        {AGENT_PROVIDER_LABEL[task.assigned_agent.provider] ?? task.assigned_agent.provider} ·{" "}
+                        <code>{task.assigned_agent.model_name}</code>
                       </span>
                     )}
+                    {task.assigned_agent.agent_type === "external_worker" &&
+                      task.assigned_agent.status !== "online" &&
+                      task.assigned_agent.status !== "busy" && (
+                        <span className="rounded bg-amber-100 px-1.5 py-0.5 text-amber-800">
+                          Çevrimdışı — önce lokal worker heartbeat başlatın
+                        </span>
+                      )}
                   </div>
                 )}
               </div>
