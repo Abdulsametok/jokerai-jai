@@ -49,7 +49,7 @@ module Api
           }
         end,
         models: ok.distinct.pluck(:model),
-        recent: runs.includes(:task, :goal).order(created_at: :desc).limit(15).map do |run|
+        recent: runs.includes(:task, :goal, :agent).order(created_at: :desc).limit(15).map do |run|
           {
             id: run.id,
             kind: run.kind,
@@ -63,6 +63,7 @@ module Api
             cost_usd: run.cost_usd.to_f,
             duration_ms: run.duration_ms.to_i,
             latency_ms: run.duration_ms.to_i,
+            agent: ApiJson.agent_summary(run.agent),
             task: run.task&.title,
             goal: run.goal&.title,
             created_at: run.created_at

@@ -1,6 +1,8 @@
-# Executes an agent-executable task via LLM (light or deep tier): produces the
-# actual deliverable OR honestly refuses and hands off to a human when critical
-# context is missing or authority limits are exceeded (anti-sycophancy policy).
+# Executes an agent-executable task via dynamic Agent Registry or legacy LLM
+# tier: prepends the selected agent's persona (`system_prompt`), produces the
+# actual deliverable, falls back to an active free agent on runtime failure,
+# or honestly hands off to a human when no suitable agent exists or authority
+# limits are exceeded (anti-sycophancy policy).
 class TaskExecutor
   SCHEMA = {
     type: "object",
@@ -67,21 +69,57 @@ class TaskExecutor
       revision_feedback: @revision_of&.feedback
     )
 
+    # Orchestrator decided no suitable active agent exists -> hand off cleanly to human (0 tokens).
+    if @decision.mode == "human_handoff"
+      return build_router_handoff
+    end
+
     isolated_user_payload = Security::InputGuard.wrap_untrusted(input)
 
-    Llm.call_with_run(
-      kind: @revision_of ? "revise" : "execute",
-      system: SYSTEM,
-      user: isolated_user_payload,
-      schema: SCHEMA,
-      schema_name: "task_output",
-      user_record: @task.assignee,
-      goal: @task.project.goal,
-      task: @task,
-      execution_mode: @decision.mode,
-      decision_reason: @decision.reason,
-      confidence_score: @decision.confidence
-    )
+    if @decision.selected_agent
+      Llm.call_with_dynamic_agent(
+        kind: @revision_of ? "revise" : "execute",
+        agent: @decision.selected_agent,
+        fallback_agents: @decision.fallback_candidates,
+        system_builder: ->(agent) { self.class.build_system_prompt(agent) },
+        user: isolated_user_payload,
+        schema: SCHEMA,
+        schema_name: "task_output",
+        user_record: @task.assignee,
+        goal: @task.project.goal,
+        task: @task,
+        execution_mode: @decision.mode,
+        decision_reason: @decision.reason,
+        confidence_score: @decision.confidence
+      )
+    else
+      Llm.call_with_run(
+        kind: @revision_of ? "revise" : "execute",
+        system: SYSTEM,
+        user: isolated_user_payload,
+        schema: SCHEMA,
+        schema_name: "task_output",
+        user_record: @task.assignee,
+        goal: @task.project.goal,
+        task: @task,
+        execution_mode: @decision.mode,
+        decision_reason: @decision.reason,
+        confidence_score: @decision.confidence
+      )
+    end
+  end
+
+  def self.build_system_prompt(agent)
+    persona = agent&.system_prompt.to_s.strip
+    return SYSTEM if persona.empty?
+
+    <<~PROMPT
+      #{persona}
+
+      ---
+
+      #{SYSTEM}
+    PROMPT
   end
 
   def self.collect_dependency_artifacts(task)
@@ -96,6 +134,33 @@ class TaskExecutor
   end
 
   private
+
+  def build_router_handoff
+    reason = @decision.reason.presence || "Uygun aktif ajan bulunamadığı için görev insana devredildi."
+    run = AgentRun.create!(
+      kind: @revision_of ? "revise" : "execute",
+      model: "orchestrator",
+      tokens_in: 0,
+      tokens_out: 0,
+      cost_usd: 0.0,
+      duration_ms: 0,
+      status: "ok",
+      execution_mode: "human_handoff",
+      decision_reason: reason,
+      confidence_score: @decision.confidence,
+      user: @task.assignee,
+      goal: @task.project.goal,
+      task: @task
+    )
+    data = {
+      "can_execute" => false,
+      "handoff_reason" => reason,
+      "title" => @task.title,
+      "content_markdown" => "",
+      "summary_comment" => reason
+    }
+    [ data, run ]
+  end
 
   def input
     {

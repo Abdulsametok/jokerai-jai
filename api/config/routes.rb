@@ -38,6 +38,10 @@ Rails.application.routes.draw do
       post :reject, on: :member
     end
 
+    resources :agents, only: %i[index create update destroy] do
+      post :test, on: :member
+    end
+
     get "ai/usage" => "ai_usage#show"
     get "ai/eval" => "ai_eval#show"
     post "ai/eval/run" => "ai_eval#run"

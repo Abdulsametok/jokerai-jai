@@ -1,12 +1,25 @@
-# 3-tier hybrid decision engine: decides whether an agent task should run via:
+# Hybrid decision engine & dynamic agent orchestrator:
 #   1. repeatable       — Deterministic template / approved-artifact reuse (0 tokens)
-#   2. light_generative — Hugging Face Free Inference for low-complexity generative tasks
-#   3. deep_generative  — OpenAI Structured Outputs for multi-dependency, complex, or revised tasks
+#   2. direct_agent     — Task's explicitly assigned active agent (`assigned_agent_id`)
+#   3. dynamic_pool     — Active registered agents filtered by specialty & cost_tier
+#                         (free tier preferred for simple tasks; specialty-matched active
+#                          agent for complex/revision tasks; human_handoff if none fits)
+#   4. legacy fallback  — When no Agent records exist in the registry, preserves the
+#                         classic light_generative / deep_generative routing.
 #
-# Designed to be pure (no DB writes) and compatible with both ActiveRecord Task
+# Designed to be pure (no DB writes) and compatible with both ActiveRecord Task/Agent
 # objects and plain Ruby hashes for offline evaluation suites.
 class HybridExecutionRouter
-  Decision = Struct.new(:mode, :reason, :confidence, :matched_template, keyword_init: true)
+  Decision = Struct.new(
+    :mode,
+    :reason,
+    :confidence,
+    :matched_template,
+    :selected_agent,
+    :matched_specialties,
+    :fallback_candidates,
+    keyword_init: true
+  )
 
   ROUTINE_PATTERNS = [
     /\bhaftalık\s+(?:durum|operasyon|ilerleme)?\s*(?:özet|rapor)/i,
@@ -27,6 +40,19 @@ class HybridExecutionRouter
     /\b(?:hukuki|yasal|sözleşme|bütçe\s+onayı|kesin\s+onay|taahhüt|işten\s+çıkar|maaş)\b/i
   ].freeze
 
+  AGENT_KIND_TAGS = {
+    "analysis" => %w[analiz analysis rapor veri data metrik],
+    "draft" => %w[taslak draft plan prosedur dokuman rapor],
+    "content" => %w[icerik content duyuru iletisim metin eposta pazarlama],
+    "integration" => %w[entegrasyon integration api backend webhook teknik mimari],
+    "checklist" => %w[kontrol checklist operasyon surec]
+  }.freeze
+
+  WILDCARD_SPECIALTIES = %w[genel general all *].freeze
+
+  COST_RANK_SIMPLE = { "free" => 0, "low" => 1, "high" => 2 }.freeze
+  COST_RANK_COMPLEX = { "high" => 0, "low" => 1, "free" => 2 }.freeze
+
   STOP_WORDS = %w[
     ve ile için bir bu şu da de ki mi mı mu mü en çok daha gibi olan olarak
     gorev görev task hazirla hazırla olustur oluştur yaz yap proje
@@ -35,76 +61,318 @@ class HybridExecutionRouter
   TITLE_SIMILARITY_THRESHOLD = 0.6
 
   class << self
-    def decide(task:, comments: [], dependency_artifacts: [], revision_of: nil, approved_templates: nil)
+    def decide(task:, comments: [], dependency_artifacts: [], revision_of: nil, approved_templates: nil, agents: nil)
       title = read_field(task, :title).to_s
       description = read_field(task, :description).to_s
       agent_kind = read_field(task, :agent_kind).to_s
       combined_text = "#{title} #{description}".strip
       dep_count = Array(dependency_artifacts).size
 
-      # Tier 3 (High priority): Revisions or tasks with prior user rejections always go to OpenAI.
-      if revision_of.present? || has_rejected_history?(task)
+      is_revision = revision_of.present? || has_rejected_history?(task)
+      is_complex = is_revision || dep_count >= 2 || agent_kind == "integration" ||
+        COMPLEX_PATTERNS.any? { |pat| pat.match?(combined_text) }
+
+      # Tier 1: Repeatable / Deterministic Engine (0 tokens) — preserved for non-complex routine/template tasks.
+      unless is_complex
+        candidates = approved_templates.nil? ? fetch_project_approved_templates(task) : Array(approved_templates)
+        matched = find_matching_template(title: title, agent_kind: agent_kind, candidates: candidates)
+        if matched && dep_count.zero?
+          matched_title = read_field(matched, :task_title) || read_field(matched, :title)
+          return Decision.new(
+            mode: "repeatable",
+            reason: "Aynı projede daha önce onaylanmış benzer görev şablonu ('#{matched_title}') ile eşleştiği için LLM çağrılmadan Tekrarlanabilir Motor (0 token) seçildi.",
+            confidence: 0.95,
+            matched_template: matched,
+            matched_specialties: [],
+            fallback_candidates: []
+          )
+        end
+
+        if repeatable_routine?(agent_kind: agent_kind, text: combined_text, dep_count: dep_count)
+          return Decision.new(
+            mode: "repeatable",
+            reason: "Görev standart şablon / rutin kontrol listesi yapısına uyduğu için LLM maliyeti oluşturmadan Tekrarlanabilir Motor (0 token) seçildi.",
+            confidence: 0.92,
+            matched_template: nil,
+            matched_specialties: [],
+            fallback_candidates: []
+          )
+        end
+      end
+
+      # Dynamic Agent Registry routing (when agents exist or are passed explicitly).
+      dynamic_pool = resolve_agent_pool(agents)
+      unless dynamic_pool.nil?
+        return decide_from_dynamic_pool(
+          task: task,
+          pool: dynamic_pool,
+          combined_text: combined_text,
+          agent_kind: agent_kind,
+          dep_count: dep_count,
+          is_revision: is_revision,
+          is_complex: is_complex
+        )
+      end
+
+      # Legacy fallback when no Agent Registry entries exist yet (preserves existing 3-tier behavior).
+      decide_legacy(
+        is_revision: is_revision,
+        dep_count: dep_count,
+        agent_kind: agent_kind,
+        combined_text: combined_text
+      )
+    end
+
+    private
+
+    def resolve_agent_pool(explicit_agents)
+      return Array(explicit_agents) unless explicit_agents.nil?
+      return nil unless defined?(Agent) && Agent.respond_to?(:table_exists?) && Agent.table_exists?
+      return nil unless Agent.exists?
+
+      Agent.all.to_a
+    rescue StandardError
+      nil
+    end
+
+    def decide_from_dynamic_pool(task:, pool:, combined_text:, agent_kind:, dep_count:, is_revision:, is_complex:)
+      active_agents = pool.select { |a| read_field(a, :status).to_s == "active" }
+
+      # Rule 3: Direct assignment — if task has assigned_agent_id and that agent is active, select it directly.
+      assigned = find_assigned_agent(task, pool)
+      if assigned && read_field(assigned, :status).to_s == "active"
+        matched_specs = matching_specialties(assigned, text: combined_text, agent_kind: agent_kind)
+        tier = read_field(assigned, :cost_tier).to_s.presence || "free"
+        mode = (is_complex || tier == "high") ? "deep_generative" : "light_generative"
+        spec_note = matched_specs.any? ? " · eşleşen uzmanlık: #{matched_specs.join(', ')}" : ""
+        fallbacks = free_fallback_candidates(active_agents, exclude: assigned, text: combined_text, agent_kind: agent_kind)
+
+        return Decision.new(
+          mode: mode,
+          reason: "Göreve doğrudan atanan aktif ajan '#{read_field(assigned, :name)}' (#{read_field(assigned, :provider)}/#{read_field(assigned, :model_name)}, maliyet: #{tier}#{spec_note}) seçildi.",
+          confidence: 0.97,
+          matched_template: nil,
+          selected_agent: assigned,
+          matched_specialties: matched_specs,
+          fallback_candidates: fallbacks
+        )
+      end
+
+      inactive_assigned_note =
+        if assigned
+          " (Doğrudan atanan '#{read_field(assigned, :name)}' ajanı aktif olmadığı için havuzdan seçim yapıldı.)"
+        else
+          ""
+        end
+
+      # Rule 4: Filter only status == 'active' agents.
+      if active_agents.empty?
+        return Decision.new(
+          mode: "human_handoff",
+          reason: "Aktif ve bağlantı testinden geçmiş bir ajan bulunamadığı için görev insana devredildi.#{inactive_assigned_note}",
+          confidence: 0.95,
+          matched_template: nil,
+          selected_agent: nil,
+          matched_specialties: [],
+          fallback_candidates: []
+        )
+      end
+
+      scored = active_agents.map do |agent|
+        specs = normalize_specialties(read_field(agent, :specialties))
+        matched = matching_specialties(agent, text: combined_text, agent_kind: agent_kind)
+        {
+          agent: agent,
+          matched: matched,
+          wildcard: (specs & WILDCARD_SPECIALTIES).any?,
+          cost_tier: read_field(agent, :cost_tier).to_s.presence || "free",
+          latency: read_field(agent, :avg_latency_ms)&.to_i || 999_999,
+          id: read_field(agent, :id).to_i
+        }
+      end
+
+      if is_complex
+        # Rule 4c: Complex/revision tasks require an active agent with matching expertise; otherwise hand off to human.
+        expert_candidates = scored.select { |s| s[:matched].any? || s[:wildcard] }
+        if expert_candidates.empty?
+          context_label = is_revision ? "revizyon" : "karmaşık"
+          return Decision.new(
+            mode: "human_handoff",
+            reason: "Bu #{context_label} görev için uygun uzmanlığa sahip aktif bir ajan bulunamadığı için görev insana devredildi.#{inactive_assigned_note}",
+            confidence: 0.92,
+            matched_template: nil,
+            selected_agent: nil,
+            matched_specialties: [],
+            fallback_candidates: []
+          )
+        end
+
+        chosen = expert_candidates.min_by do |s|
+          [
+            s[:matched].any? ? 0 : 1,
+            -s[:matched].size,
+            COST_RANK_COMPLEX.fetch(s[:cost_tier], 1),
+            s[:latency],
+            s[:id]
+          ]
+        end
+
+        agent = chosen[:agent]
+        fallbacks = free_fallback_candidates(active_agents, exclude: agent, text: combined_text, agent_kind: agent_kind)
+        trigger_text =
+          if is_revision
+            "Önceki sürüm reddedildiği için revizyon görevi"
+          elsif dep_count >= 2
+            "#{dep_count} bağımlı çıktıyı sentezleyen karmaşık görev"
+          else
+            "Yüksek karmaşıklıklı görev"
+          end
+        spec_text = chosen[:matched].any? ? "uzmanlık eşleşmesi (#{chosen[:matched].join(', ')})" : "genel uzmanlık kapsamı"
+
+        return Decision.new(
+          mode: "deep_generative",
+          reason: "#{trigger_text} için #{spec_text} ile aktif ajan '#{read_field(agent, :name)}' (#{read_field(agent, :provider)}/#{read_field(agent, :model_name)}, maliyet: #{chosen[:cost_tier]}) seçildi.#{inactive_assigned_note}",
+          confidence: 0.93,
+          matched_template: nil,
+          selected_agent: agent,
+          matched_specialties: chosen[:matched],
+          fallback_candidates: fallbacks
+        )
+      end
+
+      # Rule 4b: Simple/summary tasks — prioritize active agents with cost_tier == 'free', then specialty match & latency.
+      free_candidates = scored.select { |s| s[:cost_tier] == "free" }
+      candidates_to_rank = free_candidates.any? ? free_candidates : scored
+      chosen = candidates_to_rank.min_by do |s|
+        [
+          COST_RANK_SIMPLE.fetch(s[:cost_tier], 2),
+          -s[:matched].size,
+          s[:latency],
+          s[:id]
+        ]
+      end
+
+      agent = chosen[:agent]
+      mode = chosen[:cost_tier] == "high" ? "deep_generative" : "light_generative"
+      fallbacks = free_fallback_candidates(active_agents, exclude: agent, text: combined_text, agent_kind: agent_kind)
+      spec_note = chosen[:matched].any? ? " · eşleşen uzmanlık: #{chosen[:matched].join(', ')}" : ""
+      tier_note = chosen[:cost_tier] == "free" ? "ücretsiz (free) katman önceliğiyle" : "#{chosen[:cost_tier]} maliyet katmanıyla"
+
+      Decision.new(
+        mode: mode,
+        reason: "Basit/özet görev (bağımlı çıktı: #{dep_count}) için #{tier_note} aktif ajan '#{read_field(agent, :name)}' (#{read_field(agent, :provider)}/#{read_field(agent, :model_name)}#{spec_note}) seçildi.#{inactive_assigned_note}",
+        confidence: 0.89,
+        matched_template: nil,
+        selected_agent: agent,
+        matched_specialties: chosen[:matched],
+        fallback_candidates: fallbacks
+      )
+    end
+
+    def decide_legacy(is_revision:, dep_count:, agent_kind:, combined_text:)
+      if is_revision
         return Decision.new(
           mode: "deep_generative",
           reason: "Önceki sürüm kullanıcı tarafından reddedildiği için geri bildirimi eksiksiz uygulamak adına Yoğun Üretim (OpenAI) seçildi.",
           confidence: 0.96,
-          matched_template: nil
+          matched_template: nil,
+          matched_specialties: [],
+          fallback_candidates: []
         )
       end
 
-      # Tier 3: Multi-dependency synthesis (>= 2 upstream approved artifacts).
       if dep_count >= 2
         return Decision.new(
           mode: "deep_generative",
           reason: "#{dep_count} bağımlı onaylı çıktı birlikte analiz edilip sentezleneceği için Yoğun Üretim (OpenAI) seçildi.",
           confidence: 0.94,
-          matched_template: nil
+          matched_template: nil,
+          matched_specialties: [],
+          fallback_candidates: []
         )
       end
 
-      # Tier 3: Complex strategic/architectural/integration/authority-sensitive tasks.
       if agent_kind == "integration" || COMPLEX_PATTERNS.any? { |pat| pat.match?(combined_text) }
         return Decision.new(
           mode: "deep_generative",
           reason: "Görev yüksek karmaşıklıkta (mimari, entegrasyon, strateji/risk veya yetki hassasiyeti) olduğu için Yoğun Üretim (OpenAI) seçildi.",
           confidence: 0.90,
-          matched_template: nil
+          matched_template: nil,
+          matched_specialties: [],
+          fallback_candidates: []
         )
       end
 
-      # Tier 1: Repeatable / Deterministic Engine (0 tokens) — approved template match.
-      candidates = approved_templates.nil? ? fetch_project_approved_templates(task) : Array(approved_templates)
-      matched = find_matching_template(title: title, agent_kind: agent_kind, candidates: candidates)
-      if matched && dep_count.zero?
-        matched_title = read_field(matched, :task_title) || read_field(matched, :title)
-        return Decision.new(
-          mode: "repeatable",
-          reason: "Aynı projede daha önce onaylanmış benzer görev şablonu ('#{matched_title}') ile eşleştiği için LLM çağrılmadan Tekrarlanabilir Motor (0 token) seçildi.",
-          confidence: 0.95,
-          matched_template: matched
-        )
-      end
-
-      # Tier 1: Repeatable / Deterministic Engine — routine/standard template pattern.
-      if repeatable_routine?(agent_kind: agent_kind, text: combined_text, dep_count: dep_count)
-        return Decision.new(
-          mode: "repeatable",
-          reason: "Görev standart şablon / rutin kontrol listesi yapısına uyduğu için LLM maliyeti oluşturmadan Tekrarlanabilir Motor (0 token) seçildi.",
-          confidence: 0.92,
-          matched_template: nil
-        )
-      end
-
-      # Tier 2: Light Generative (Hugging Face Free Inference) for low-complexity tasks (<= 1 dependency).
       Decision.new(
         mode: "light_generative",
         reason: "Düşük/orta karmaşıklıklı üretken görev (bağımlı çıktı: #{dep_count}) olduğu için Hafif Üretim (Hugging Face ücretsiz model) seçildi.",
         confidence: 0.85,
-        matched_template: nil
+        matched_template: nil,
+        matched_specialties: [],
+        fallback_candidates: []
       )
     end
 
-    private
+    def find_assigned_agent(task, pool)
+      direct = read_field(task, :assigned_agent)
+      return direct if direct.present?
+
+      assigned_id = read_field(task, :assigned_agent_id)
+      return nil if assigned_id.blank?
+
+      pool.find { |a| read_field(a, :id).to_s == assigned_id.to_s }
+    end
+
+    def free_fallback_candidates(active_agents, exclude:, text:, agent_kind:)
+      exclude_id = read_field(exclude, :id)
+      active_agents
+        .reject { |a| a.equal?(exclude) || (exclude_id.present? && read_field(a, :id) == exclude_id) }
+        .select { |a| read_field(a, :cost_tier).to_s == "free" }
+        .sort_by do |a|
+          [
+            -matching_specialties(a, text: text, agent_kind: agent_kind).size,
+            read_field(a, :avg_latency_ms)&.to_i || 999_999,
+            read_field(a, :id).to_i
+          ]
+        end
+    end
+
+    def matching_specialties(agent, text:, agent_kind:)
+      specs = normalize_specialties(read_field(agent, :specialties))
+      return [] if specs.empty?
+
+      normalized_text = normalize_ascii(text)
+      text_tokens = normalized_text.split(/[^a-z0-9]+/).reject(&:empty?)
+      kind_tags = AGENT_KIND_TAGS.fetch(agent_kind.to_s, [])
+
+      specs.reject { |s| WILDCARD_SPECIALTIES.include?(s) }.select do |spec|
+        spec_tokens = spec.split(/[^a-z0-9]+/).reject(&:empty?)
+        next false if spec_tokens.empty?
+
+        if spec_tokens.size > 1
+          normalized_text.include?(spec)
+        else
+          token = spec_tokens.first
+          text_tokens.any? { |t| t == token || (token.length >= 4 && t.start_with?(token)) } ||
+            kind_tags.include?(token)
+        end
+      end
+    end
+
+    def normalize_specialties(raw)
+      Array(raw).map { |s| normalize_ascii(s) }.reject(&:empty?).uniq
+    end
+
+    def normalize_ascii(text)
+      text
+        .to_s
+        .gsub("İ", "i")
+        .gsub("I", "i")
+        .downcase
+        .tr("çğıöşü", "cgiosu")
+        .gsub(/\s+/, " ")
+        .strip
+    end
 
     def has_rejected_history?(task)
       return !!read_field(task, :has_rejected_artifacts) if task.is_a?(Hash)
@@ -168,12 +436,7 @@ class HybridExecutionRouter
     end
 
     def tokenize(text)
-      text
-        .to_s
-        .gsub("İ", "i")
-        .gsub("I", "i")
-        .downcase
-        .tr("çğıöşü", "cgiosu")
+      normalize_ascii(text)
         .gsub(/[^a-z0-9\s]/, " ")
         .split
         .reject { |w| w.length < 3 || STOP_WORDS.include?(w) }

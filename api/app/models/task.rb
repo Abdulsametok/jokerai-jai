@@ -9,6 +9,7 @@ class Task < ApplicationRecord
   belongs_to :parent, class_name: "Task", optional: true
   belongs_to :depends_on, class_name: "Task", optional: true
   belongs_to :assignee, class_name: "User", optional: true
+  belongs_to :assigned_agent, class_name: "Agent", optional: true
   belongs_to :creator, class_name: "User", optional: true
 
   has_many :subtasks, -> { order(:position, :id) }, class_name: "Task", foreign_key: :parent_id, dependent: :destroy, inverse_of: :parent

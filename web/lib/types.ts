@@ -30,6 +30,48 @@ export type ExecutionMode =
   | "deep_generative"
   | "human_handoff";
 
+export type AgentProvider =
+  | "gemini"
+  | "openai"
+  | "groq"
+  | "openrouter"
+  | "huggingface"
+  | "custom_api";
+
+export type AgentCostTier = "free" | "low" | "high";
+export type AgentStatus = "pending_test" | "active" | "inactive" | "error";
+
+export type AgentSummary = {
+  id: number;
+  name: string;
+  provider: AgentProvider;
+  model_name: string;
+  cost_tier: AgentCostTier;
+  specialties: string[];
+  role_summary: string | null;
+  status: AgentStatus;
+  avg_latency_ms: number | null;
+};
+
+export type RegisteredAgent = AgentSummary & {
+  endpoint_url: string;
+  has_api_key: boolean;
+  api_key_masked: string;
+  system_prompt: string | null;
+  last_health_check_at: string | null;
+  last_error_message: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type AgentHealthCheckResult = {
+  ok: boolean;
+  status: AgentStatus;
+  latency_ms: number;
+  error: string | null;
+  agent: RegisteredAgent;
+};
+
 export type AgentRunSummary = {
   id: number;
   kind: string;
@@ -43,6 +85,8 @@ export type AgentRunSummary = {
   cost_usd: number;
   duration_ms: number;
   latency_ms: number;
+  agent_id?: number | null;
+  agent?: AgentSummary | null;
   created_at: string;
 };
 
@@ -80,6 +124,8 @@ export type Task = {
   completed: boolean;
   completed_at: string | null;
   assignee: User | null;
+  assigned_agent_id?: number | null;
+  assigned_agent?: AgentSummary | null;
   subtask_count: number;
   subtask_done: number;
   agent_executable: boolean;

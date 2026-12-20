@@ -16,7 +16,13 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import type { AgentRunSummary, Artifact, ExecutionMode, TaskDetail } from "@/lib/types";
-import { AGENT_KIND_LABEL, EXECUTION_MODE_META, formatDateTime } from "@/lib/format";
+import {
+  AGENT_COST_TIER_META,
+  AGENT_KIND_LABEL,
+  AGENT_PROVIDER_LABEL,
+  EXECUTION_MODE_META,
+  formatDateTime,
+} from "@/lib/format";
 import { Button, Spinner, cx } from "../ui";
 
 export function ArtifactContent({ content }: { content: string }) {
@@ -69,6 +75,11 @@ export function AgentPanel({ task, onChange }: { task: TaskDetail; onChange: () 
         {task.agent_kind && (
           <span className="rounded bg-white/10 px-1.5 text-[11px] text-zinc-300">
             {AGENT_KIND_LABEL[task.agent_kind]}
+          </span>
+        )}
+        {task.assigned_agent && (
+          <span className="rounded bg-lime-400/15 px-1.5 py-0.5 text-[11px] text-lime-300">
+            Atanan: {task.assigned_agent.name}
           </span>
         )}
         <span className="flex-1" />
@@ -222,6 +233,16 @@ function DecisionTransparencyCard({ run }: { run: AgentRunSummary }) {
   const totalTokens = run.tokens_in + run.tokens_out;
   const latency = run.latency_ms ?? run.duration_ms;
   const formattedCost = run.cost_usd === 0 ? "$0.00" : `$${run.cost_usd.toFixed(run.cost_usd < 0.01 ? 5 : 4)}`;
+  const agent = run.agent;
+  const costTierMeta = agent
+    ? AGENT_COST_TIER_META[agent.cost_tier]
+    : mode === "repeatable" || mode === "blocked_injection"
+      ? AGENT_COST_TIER_META.free
+      : mode === "light_generative"
+        ? AGENT_COST_TIER_META.free
+        : mode === "deep_generative"
+          ? AGENT_COST_TIER_META.high
+          : null;
 
   return (
     <div className={cx("rounded-lg border p-3 text-xs", meta ? meta.boxClass : "border-zinc-200 bg-white")}>
@@ -229,19 +250,58 @@ function DecisionTransparencyCard({ run }: { run: AgentRunSummary }) {
         <span className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
           Ajan Karar &amp; Şeffaflık Kartı
         </span>
-        {meta ? (
-          <span className={cx("rounded-full border px-2 py-0.5 text-[11px] font-semibold", meta.badgeClass)}>
-            {meta.label}
-          </span>
-        ) : (
-          <span className="rounded-full border border-zinc-200 bg-zinc-100 px-2 py-0.5 text-[11px] font-medium text-zinc-700">
-            {run.kind}
-          </span>
-        )}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {costTierMeta && (
+            <span className={cx("rounded-full border px-2 py-0.5 text-[10px] font-semibold", costTierMeta.badgeClass)}>
+              {costTierMeta.label}
+            </span>
+          )}
+          {meta ? (
+            <span className={cx("rounded-full border px-2 py-0.5 text-[11px] font-semibold", meta.badgeClass)}>
+              {meta.label}
+            </span>
+          ) : (
+            <span className="rounded-full border border-zinc-200 bg-zinc-100 px-2 py-0.5 text-[11px] font-medium text-zinc-700">
+              {run.kind}
+            </span>
+          )}
+        </div>
       </div>
+
+      {agent && (
+        <div className="mt-2 rounded-md border border-black/5 bg-white/90 px-2.5 py-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1 font-semibold text-zinc-900">
+              <Bot size={13} className="text-lime-600" />
+              {agent.name}
+            </span>
+            <span className="rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] font-medium text-zinc-600">
+              {AGENT_PROVIDER_LABEL[agent.provider] ?? agent.provider}
+            </span>
+            {agent.specialties.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1">
+                {agent.specialties.map((spec) => (
+                  <span
+                    key={spec}
+                    className="rounded border border-lime-200 bg-lime-50 px-1.5 py-0.5 text-[10px] font-medium text-lime-900"
+                  >
+                    #{spec}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+          {agent.role_summary && (
+            <p className="mt-1 text-[11px] leading-snug text-zinc-500">
+              <span className="font-medium text-zinc-600">Rol / Persona:</span> {agent.role_summary}
+            </p>
+          )}
+        </div>
+      )}
 
       {run.decision_reason && (
         <div className="mt-2 rounded-md border border-black/5 bg-white/85 px-2.5 py-2 text-xs leading-relaxed text-zinc-700">
+          <span className="mr-1 font-medium text-zinc-500">Seçim gerekçesi:</span>
           {run.decision_reason}
         </div>
       )}

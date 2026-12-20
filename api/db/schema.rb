@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_14_010000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_20_010000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -30,6 +30,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_14_010000) do
     t.bigint "user_id"
     t.bigint "goal_id"
     t.bigint "task_id"
+    t.bigint "agent_id"
     t.string "kind", null: false
     t.string "model", null: false
     t.integer "tokens_in", default: 0, null: false
@@ -43,10 +44,31 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_14_010000) do
     t.float "confidence_score"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.index ["agent_id"], name: "index_agent_runs_on_agent_id"
     t.index ["execution_mode"], name: "index_agent_runs_on_execution_mode"
     t.index ["goal_id"], name: "index_agent_runs_on_goal_id"
     t.index ["task_id"], name: "index_agent_runs_on_task_id"
     t.index ["user_id"], name: "index_agent_runs_on_user_id"
+  end
+
+  create_table "agents", force: :cascade do |t|
+    t.string "name", null: false
+    t.string "provider", null: false
+    t.string "endpoint_url", null: false
+    t.string "api_key_encrypted"
+    t.string "model_name", null: false
+    t.text "system_prompt"
+    t.string "cost_tier", default: "free", null: false
+    t.jsonb "specialties", default: [], null: false
+    t.string "status", default: "pending_test", null: false
+    t.datetime "last_health_check_at"
+    t.integer "avg_latency_ms"
+    t.text "last_error_message"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["provider"], name: "index_agents_on_provider"
+    t.index ["status", "cost_tier"], name: "index_agents_on_status_and_cost_tier"
+    t.index ["status"], name: "index_agents_on_status"
   end
 
   create_table "artifacts", force: :cascade do |t|
@@ -349,6 +371,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_14_010000) do
     t.datetime "updated_at", null: false
     t.decimal "estimated_hours", precision: 5, scale: 1
     t.string "effort_size"
+    t.bigint "assigned_agent_id"
+    t.index ["assigned_agent_id"], name: "index_tasks_on_assigned_agent_id"
     t.index ["assignee_id", "completed_at"], name: "index_tasks_on_assignee_id_and_completed_at"
     t.index ["assignee_id"], name: "index_tasks_on_assignee_id"
     t.index ["creator_id"], name: "index_tasks_on_creator_id"
@@ -396,6 +420,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_14_010000) do
   add_foreign_key "activities", "projects", on_delete: :cascade
   add_foreign_key "activities", "tasks", on_delete: :cascade
   add_foreign_key "activities", "users", column: "actor_id", on_delete: :nullify
+  add_foreign_key "agent_runs", "agents", on_delete: :nullify
   add_foreign_key "agent_runs", "goals", on_delete: :nullify
   add_foreign_key "agent_runs", "tasks", on_delete: :nullify
   add_foreign_key "agent_runs", "users", on_delete: :nullify
@@ -424,6 +449,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_14_010000) do
   add_foreign_key "solid_queue_ready_executions", "solid_queue_jobs", column: "job_id", on_delete: :cascade
   add_foreign_key "solid_queue_recurring_executions", "solid_queue_jobs", column: "job_id", on_delete: :cascade
   add_foreign_key "solid_queue_scheduled_executions", "solid_queue_jobs", column: "job_id", on_delete: :cascade
+  add_foreign_key "tasks", "agents", column: "assigned_agent_id", on_delete: :nullify
   add_foreign_key "tasks", "projects", on_delete: :cascade
   add_foreign_key "tasks", "sections", on_delete: :nullify
   add_foreign_key "tasks", "tasks", column: "depends_on_id", on_delete: :nullify

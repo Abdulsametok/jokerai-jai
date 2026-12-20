@@ -21,15 +21,18 @@ class AgentRun < ApplicationRecord
   belongs_to :user, optional: true
   belongs_to :goal, optional: true
   belongs_to :task, optional: true
+  belongs_to :agent, optional: true
 
   validates :kind, inclusion: { in: KINDS }
   validates :status, inclusion: { in: STATUSES }
   validates :execution_mode, inclusion: { in: EXECUTION_MODES }, allow_nil: true
 
-  def self.cost_for(model, tokens_in, tokens_out)
+  def self.cost_for(model, tokens_in, tokens_out, cost_tier: nil)
+    return 0.0 if cost_tier.to_s == "free"
     return 0.0 if tokens_in.to_i.zero? && tokens_out.to_i.zero?
 
-    input, output = PRICING.find { |name, _| model.to_s.start_with?(name) }&.last || PRICING["gpt-4o-mini"]
+    input, output = PRICING.find { |name, _| model.to_s.start_with?(name) }&.last ||
+      (cost_tier.to_s == "high" ? PRICING["gpt-4.1"] : PRICING["gpt-4o-mini"])
     ((tokens_in.to_i * input) + (tokens_out.to_i * output)) / 1_000_000.0
   end
 end

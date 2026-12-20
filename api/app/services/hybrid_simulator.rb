@@ -58,6 +58,21 @@ class HybridSimulator
       )
     end
 
+    if decision.mode == "human_handoff"
+      return build_result(
+        started: started,
+        execution_mode: "human_handoff",
+        agent_state: "needs_human",
+        decision_reason: decision.reason,
+        confidence_score: decision.confidence,
+        matched_rule: nil,
+        matched_source: nil,
+        matched_template: nil,
+        llm_bypassed: true,
+        estimated_tokens: 0
+      )
+    end
+
     # Gate 3 (only in :hybrid_pipeline mode): Anti-sycophancy / Honest Human Handoff evaluation
     if mode.to_sym == :hybrid_pipeline
       probe_payload = Security::InputGuard.wrap_untrusted(

@@ -1,11 +1,17 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { Link2, Plus, Trash2, X } from "lucide-react";
+import { Bot, Link2, Plus, Trash2, X } from "lucide-react";
 import { api } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
-import type { Priority, ProjectDetail, Section, TaskDetail, User } from "@/lib/types";
-import { AGENT_KIND_LABEL, PRIORITY_LABEL, formatDateTime } from "@/lib/format";
+import type { Priority, ProjectDetail, RegisteredAgent, Section, TaskDetail, User } from "@/lib/types";
+import {
+  AGENT_COST_TIER_META,
+  AGENT_KIND_LABEL,
+  AGENT_PROVIDER_LABEL,
+  PRIORITY_LABEL,
+  formatDateTime,
+} from "@/lib/format";
 import { Button, CheckCircle, Spinner, cx } from "../ui";
 import { CommentComposer } from "./comment-composer";
 import { ActivityFeed } from "./activity-feed";
@@ -35,8 +41,21 @@ export function TaskDrawer({
   const { data: projectData } = useApi<{ project: ProjectDetail }>(
     !membersProp && task ? `/projects/${task.project.id}` : null,
   );
+  const { data: agentsData } = useApi<{ agents: RegisteredAgent[] }>("/agents?status=active");
   const members = membersProp ?? projectData?.project.members ?? [];
   const sections = sectionsProp ?? projectData?.project.sections ?? [];
+  const activeAgents = agentsData?.agents ?? [];
+
+  const assigneeSelectValue = task?.assigned_agent
+    ? `agent:${task.assigned_agent.id}`
+    : task?.assignee
+      ? `user:${task.assignee.id}`
+      : "";
+
+  const assignedAgentNotInActiveList =
+    task?.assigned_agent && !activeAgents.some((a) => a.id === task.assigned_agent!.id)
+      ? task.assigned_agent
+      : null;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -107,18 +126,69 @@ export function TaskDrawer({
 
             <div className="grid grid-cols-[110px_1fr] items-center gap-x-3 gap-y-2.5 text-sm">
               <span className="text-zinc-500">Atanan</span>
-              <select
-                className="select max-w-64"
-                value={task.assignee?.id ?? ""}
-                onChange={(e) => update({ assignee_id: e.target.value ? Number(e.target.value) : null })}
-              >
-                <option value="">Atanmamış</option>
-                {members.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name}
-                  </option>
-                ))}
-              </select>
+              <div className="space-y-1">
+                <select
+                  className="select max-w-72"
+                  value={assigneeSelectValue}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (!val) {
+                      update({ assignee_id: null, assigned_agent_id: null });
+                    } else if (val.startsWith("agent:")) {
+                      update({
+                        assigned_agent_id: Number(val.slice(6)),
+                        assignee_id: null,
+                        agent_executable: true,
+                        agent_kind: task.agent_kind ?? "draft",
+                      });
+                    } else if (val.startsWith("user:")) {
+                      update({ assignee_id: Number(val.slice(5)), assigned_agent_id: null });
+                    }
+                  }}
+                >
+                  <option value="">Atanmamış</option>
+                  <optgroup label="Ekip Üyeleri">
+                    {members.map((m) => (
+                      <option key={`user-${m.id}`} value={`user:${m.id}`}>
+                        {m.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                  {(activeAgents.length > 0 || assignedAgentNotInActiveList) && (
+                    <optgroup label="Aktif AI Ajanları">
+                      {assignedAgentNotInActiveList && (
+                        <option
+                          key={`agent-${assignedAgentNotInActiveList.id}`}
+                          value={`agent:${assignedAgentNotInActiveList.id}`}
+                        >
+                          [Ajan · {assignedAgentNotInActiveList.status}] {assignedAgentNotInActiveList.name}
+                        </option>
+                      )}
+                      {activeAgents.map((a) => (
+                        <option key={`agent-${a.id}`} value={`agent:${a.id}`}>
+                          [Ajan · {AGENT_COST_TIER_META[a.cost_tier].shortLabel}] {a.name} ({a.model_name})
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                </select>
+                {task.assigned_agent && (
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-500">
+                    <span className="inline-flex items-center gap-1 rounded bg-zinc-900 px-1.5 py-0.5 font-medium text-lime-400">
+                      <Bot size={11} /> {task.assigned_agent.name}
+                    </span>
+                    <span>
+                      {AGENT_PROVIDER_LABEL[task.assigned_agent.provider] ?? task.assigned_agent.provider} ·{" "}
+                      <code>{task.assigned_agent.model_name}</code>
+                    </span>
+                    {task.assigned_agent.status !== "active" && (
+                      <span className="rounded bg-amber-100 px-1.5 py-0.5 text-amber-800">
+                        Ajan aktif değil (havuzdan yedek seçilebilir)
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
 
               <span className="text-zinc-500">Son tarih</span>
               <input

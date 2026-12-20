@@ -36,7 +36,7 @@ module ApiJson
   end
 
   def project_detail(project, viewer)
-    tasks = project.tasks.top_level.includes(:assignee, :subtasks, :artifacts).order(:position, :id).to_a
+    tasks = project.tasks.top_level.includes(:assignee, :assigned_agent, :subtasks, :artifacts).order(:position, :id).to_a
     today = Date.current
     open_tasks = tasks.reject(&:completed?)
     project_summary(project, viewer).merge(
@@ -78,6 +78,8 @@ module ApiJson
       completed: task.completed?,
       completed_at: task.completed_at,
       assignee: user(task.assignee),
+      assigned_agent_id: task.assigned_agent_id,
+      assigned_agent: agent_summary(task.assigned_agent),
       subtask_count: subtasks.size,
       subtask_done: subtasks.count(&:completed?),
       agent_executable: task.agent_executable,
@@ -95,10 +97,10 @@ module ApiJson
       parent: task.parent && { id: task.parent.id, title: task.parent.title },
       depends_on: task.depends_on && { id: task.depends_on.id, title: task.depends_on.title, completed: task.depends_on.completed? },
       creator: user(task.creator),
-      subtasks: task.subtasks.includes(:assignee, :artifacts, :subtasks).map { |t| task(t) },
+      subtasks: task.subtasks.includes(:assignee, :assigned_agent, :artifacts, :subtasks).map { |t| task(t) },
       comments: task.comments.includes(:author).map { |c| comment(c) },
       artifacts: task.artifacts.includes(:reviewed_by, :agent_run).map { |a| artifact(a) },
-      latest_agent_run: agent_run(task.agent_runs.order(:id).last),
+      latest_agent_run: agent_run(task.agent_runs.includes(:agent).order(:id).last),
       activities: task.activities.includes(:actor).order(created_at: :desc).limit(30).map { |a| activity(a) }
     )
   end
@@ -156,6 +158,46 @@ module ApiJson
     }
   end
 
+  def agent(agent)
+    return nil unless agent
+
+    {
+      id: agent.id,
+      name: agent.name,
+      provider: agent.provider,
+      endpoint_url: agent.endpoint_url,
+      has_api_key: agent.has_api_key?,
+      api_key_masked: agent.masked_api_key,
+      model_name: agent.model_name,
+      system_prompt: agent.system_prompt,
+      role_summary: agent.role_summary,
+      cost_tier: agent.cost_tier,
+      specialties: Array(agent.specialties),
+      status: agent.status,
+      last_health_check_at: agent.last_health_check_at,
+      avg_latency_ms: agent.avg_latency_ms,
+      last_error_message: agent.last_error_message,
+      created_at: agent.created_at,
+      updated_at: agent.updated_at
+    }
+  end
+
+  def agent_summary(agent)
+    return nil unless agent
+
+    {
+      id: agent.id,
+      name: agent.name,
+      provider: agent.provider,
+      model_name: agent.model_name,
+      cost_tier: agent.cost_tier,
+      specialties: Array(agent.specialties),
+      role_summary: agent.role_summary,
+      status: agent.status,
+      avg_latency_ms: agent.avg_latency_ms
+    }
+  end
+
   def agent_run(run)
     return nil unless run
 
@@ -172,6 +214,8 @@ module ApiJson
       cost_usd: run.cost_usd.to_f,
       duration_ms: run.duration_ms.to_i,
       latency_ms: run.duration_ms.to_i,
+      agent_id: run.agent_id,
+      agent: agent_summary(run.agent),
       created_at: run.created_at
     }
   end

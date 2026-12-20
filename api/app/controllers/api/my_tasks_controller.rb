@@ -4,7 +4,7 @@ module Api
       today = Date.current
       tasks = Task.accessible_by(current_user)
         .where(assignee_id: current_user.id)
-        .includes(:assignee, :subtasks, :artifacts, :project)
+        .includes(:assignee, :assigned_agent, :subtasks, :artifacts, :project)
         .order(Arel.sql("tasks.due_on IS NULL, tasks.due_on ASC, tasks.id ASC"))
         .to_a
 
@@ -38,7 +38,7 @@ module Api
     def awaiting_review
       managed = current_user.project_memberships.where(role: ProjectMembership::MANAGER_ROLES).select(:project_id)
       Task.where(project_id: managed, agent_state: "awaiting_review")
-        .includes(:assignee, :subtasks, :artifacts, :project)
+        .includes(:assignee, :assigned_agent, :subtasks, :artifacts, :project)
         .order(:updated_at)
     end
   end

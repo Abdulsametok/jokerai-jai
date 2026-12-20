@@ -30,7 +30,7 @@ import { Bot, GitBranch, Plus } from "lucide-react";
 import { api } from "@/lib/api";
 import type { ProjectDetail, Section, Task } from "@/lib/types";
 import { dueTone, relativeDue } from "@/lib/format";
-import { Avatar, CheckCircle, PriorityBadge, cx } from "../ui";
+import { AgentAvatar, Avatar, CheckCircle, PriorityBadge, cx } from "../ui";
 import { AgentStateBadge } from "../task/agent-state-badge";
 import { toggleTask } from "./list-view";
 
@@ -298,7 +298,13 @@ function Card({ task, dragging, onToggle }: { task: Task; dragging?: boolean; on
             </span>
           )}
         </div>
-        <Avatar user={task.assignee} size={22} />
+        {task.assigned_agent && !task.assignee ? (
+          <span className="inline-flex items-center gap-1" title={`Ajan: ${task.assigned_agent.name}`}>
+            <AgentAvatar size={22} />
+          </span>
+        ) : (
+          <Avatar user={task.assignee} size={22} />
+        )}
       </div>
     </div>
   );

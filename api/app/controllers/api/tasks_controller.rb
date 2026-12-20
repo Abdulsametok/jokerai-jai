@@ -1,6 +1,6 @@
 module Api
   class TasksController < ApplicationController
-    TRACKED_FIELDS = %w[title description due_on priority assignee_id depends_on_id estimated_hours effort_size].freeze
+    TRACKED_FIELDS = %w[title description due_on priority assignee_id assigned_agent_id depends_on_id estimated_hours effort_size].freeze
 
     def show
       task = find_task!(params[:id])
@@ -66,7 +66,7 @@ module Api
 
     def task_params
       permitted = params.require(:task).permit(
-        :title, :description, :due_on, :priority, :assignee_id, :section_id, :parent_id,
+        :title, :description, :due_on, :priority, :assignee_id, :assigned_agent_id, :section_id, :parent_id,
         :depends_on_id, :agent_executable, :agent_kind, :completed, :estimated_hours, :effort_size
       )
       permitted[:completed] = ActiveModel::Type::Boolean.new.cast(permitted[:completed]) if permitted.key?(:completed)
@@ -90,7 +90,11 @@ module Api
         Activity.log!(project: task.project, task: task, actor: current_user, action: "task_assigned",
           data: { assignee: task.assignee&.name })
       end
-      rest = changes.except("assignee_id")
+      if changes.key?("assigned_agent_id")
+        Activity.log!(project: task.project, task: task, actor: current_user, action: "task_assigned",
+          data: { assignee: task.assigned_agent&.name || "Otomatik ajan seçimi" })
+      end
+      rest = changes.except("assignee_id", "assigned_agent_id")
       return if rest.empty?
 
       Activity.log!(project: task.project, task: task, actor: current_user, action: "task_updated",

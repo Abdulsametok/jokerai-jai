@@ -3,7 +3,7 @@
 import { Bot, GitBranch, Link2 } from "lucide-react";
 import type { Task } from "@/lib/types";
 import { dueTone, relativeDue } from "@/lib/format";
-import { Avatar, CheckCircle, PriorityBadge, cx } from "../ui";
+import { AgentAvatar, Avatar, CheckCircle, PriorityBadge, cx } from "../ui";
 import { AgentStateBadge } from "../task/agent-state-badge";
 
 export function TaskRow({
@@ -58,8 +58,19 @@ export function TaskRow({
         )}
       </div>
       <div className="flex min-w-0 items-center gap-1.5 text-xs text-zinc-600">
-        <Avatar user={task.assignee} size={22} />
-        <span className="hidden truncate lg:inline">{task.assignee?.name ?? "Atanmamış"}</span>
+        {task.assigned_agent && !task.assignee ? (
+          <>
+            <AgentAvatar size={22} />
+            <span className="hidden truncate font-medium text-zinc-800 lg:inline" title={`Ajan: ${task.assigned_agent.name}`}>
+              {task.assigned_agent.name}
+            </span>
+          </>
+        ) : (
+          <>
+            <Avatar user={task.assignee} size={22} />
+            <span className="hidden truncate lg:inline">{task.assignee?.name ?? "Atanmamış"}</span>
+          </>
+        )}
       </div>
       <div className={cx("truncate text-xs", dueTone(task.due_on, task.completed))}>{relativeDue(task.due_on)}</div>
       <div>

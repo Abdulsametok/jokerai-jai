@@ -1,4 +1,4 @@
-import type { ExecutionMode, Priority } from "./types";
+import type { AgentCostTier, AgentProvider, AgentStatus, ExecutionMode, Priority } from "./types";
 
 const dateFmt = new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "short" });
 const dateTimeFmt = new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -113,5 +113,97 @@ export const EXECUTION_MODE_META: Record<
     label: "Güvenlik Engeli (Prompt Injection)",
     badgeClass: "bg-red-100 text-red-800 border-red-200",
     boxClass: "border-red-200 bg-red-50/70",
+  },
+};
+
+export const AGENT_PROVIDER_LABEL: Record<AgentProvider, string> = {
+  gemini: "Google Gemini",
+  openai: "OpenAI",
+  groq: "Groq",
+  openrouter: "OpenRouter",
+  huggingface: "Hugging Face",
+  custom_api: "Custom API",
+};
+
+export const AGENT_PROVIDER_DEFAULTS: Record<
+  AgentProvider,
+  { endpoint_url: string; model_name: string; cost_tier: AgentCostTier }
+> = {
+  gemini: {
+    endpoint_url: "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent",
+    model_name: "gemini-2.0-flash",
+    cost_tier: "free",
+  },
+  openai: {
+    endpoint_url: "https://api.openai.com/v1/chat/completions",
+    model_name: "gpt-4o-mini",
+    cost_tier: "low",
+  },
+  groq: {
+    endpoint_url: "https://api.groq.com/openai/v1/chat/completions",
+    model_name: "llama-3.3-70b-versatile",
+    cost_tier: "free",
+  },
+  openrouter: {
+    endpoint_url: "https://openrouter.ai/api/v1/chat/completions",
+    model_name: "meta-llama/llama-3.3-70b-instruct:free",
+    cost_tier: "free",
+  },
+  huggingface: {
+    endpoint_url: "https://router.huggingface.co/v1/chat/completions",
+    model_name: "Qwen/Qwen2.5-7B-Instruct",
+    cost_tier: "free",
+  },
+  custom_api: {
+    endpoint_url: "https://api.example.com/v1/chat/completions",
+    model_name: "custom-model",
+    cost_tier: "low",
+  },
+};
+
+export const AGENT_COST_TIER_META: Record<
+  AgentCostTier,
+  { label: string; shortLabel: string; badgeClass: string }
+> = {
+  free: {
+    label: "Ücretsiz (free)",
+    shortLabel: "free",
+    badgeClass: "bg-emerald-100 text-emerald-800 border-emerald-200",
+  },
+  low: {
+    label: "Düşük Maliyet (low)",
+    shortLabel: "low",
+    badgeClass: "bg-sky-100 text-sky-800 border-sky-200",
+  },
+  high: {
+    label: "Yüksek Kapasite (high)",
+    shortLabel: "high",
+    badgeClass: "bg-purple-100 text-purple-800 border-purple-200",
+  },
+};
+
+export const AGENT_STATUS_META: Record<
+  AgentStatus,
+  { label: string; badgeClass: string; dotClass: string }
+> = {
+  active: {
+    label: "Aktif",
+    badgeClass: "bg-emerald-100 text-emerald-800 border-emerald-200",
+    dotClass: "bg-emerald-500",
+  },
+  pending_test: {
+    label: "Test Bekliyor",
+    badgeClass: "bg-amber-100 text-amber-900 border-amber-200",
+    dotClass: "bg-amber-500",
+  },
+  error: {
+    label: "Hata",
+    badgeClass: "bg-red-100 text-red-800 border-red-200",
+    dotClass: "bg-red-500",
+  },
+  inactive: {
+    label: "Pasif",
+    badgeClass: "bg-zinc-100 text-zinc-600 border-zinc-200",
+    dotClass: "bg-zinc-400",
   },
 };

@@ -1,0 +1,318 @@
+require "net/http"
+require "json"
+require "uri"
+
+module Llm
+  # Multi-provider HTTP client for dynamic Agent Registry entries.
+  # Supports Gemini (native REST & OpenAI-compatible), OpenAI, Groq, OpenRouter,
+  # Hugging Face Inference Router, and OpenAI-compatible custom_api endpoints.
+  class DynamicAgentClient
+    class HttpError < Llm::Error
+      attr_reader :status_code
+
+      def initialize(message, status_code: nil)
+        @status_code = status_code
+        super(message)
+      end
+    end
+
+    attr_reader :agent
+
+    class << self
+      # Optional test hook: callable accepting (uri:, headers:, body:, open_timeout:, read_timeout:)
+      # and returning a struct/object responding to #code, #body, and #success? (or Net::HTTPResponse).
+      attr_accessor :http_requester
+    end
+
+    def initialize(agent, http_requester: nil)
+      @agent = agent
+      @http_requester = http_requester || self.class.http_requester
+    end
+
+    def model
+      agent.model_name
+    end
+
+    # Minimal ping call used by Agents::HealthCheckService.
+    def ping!(open_timeout: 8, read_timeout: 15)
+      if gemini_native?
+        ping_gemini(open_timeout: open_timeout, read_timeout: read_timeout)
+      else
+        ping_openai_compatible(open_timeout: open_timeout, read_timeout: read_timeout)
+      end
+    end
+
+    # Full structured task completion call used by TaskExecutor.
+    def complete(system:, user:, schema:, schema_name:, open_timeout: 10, read_timeout: 60)
+      if gemini_native?
+        complete_gemini(system: system, user: user, schema: schema, schema_name: schema_name,
+          open_timeout: open_timeout, read_timeout: read_timeout)
+      else
+        complete_openai_compatible(system: system, user: user, schema: schema, schema_name: schema_name,
+          open_timeout: open_timeout, read_timeout: read_timeout)
+      end
+    end
+
+    private
+
+    def provider
+      agent.provider.to_s.downcase
+    end
+
+    def api_key
+      agent.api_key_encrypted.to_s
+    end
+
+    def gemini_native?
+      provider == "gemini" && !agent.endpoint_url.to_s.include?("/chat/completions")
+    end
+
+    def resolved_uri
+      raw = agent.endpoint_url.to_s.strip
+      if gemini_native?
+        if raw.include?("{model}")
+          raw = raw.gsub("{model}", URI.encode_uri_component(agent.model_name))
+        elsif !raw.include?(":generateContent")
+          base = raw.chomp("/")
+          raw = base.end_with?("/models") ? "#{base}/#{agent.model_name}:generateContent" : "#{base}/models/#{agent.model_name}:generateContent"
+        end
+      end
+      URI.parse(raw)
+    rescue URI::InvalidURIError => e
+      raise HttpError.new("Geçersiz endpoint URL: #{e.message}")
+    end
+
+    def ping_gemini(open_timeout:, read_timeout:)
+      payload = {
+        contents: [ { role: "user", parts: [ { text: "Ping. Reply with OK." } ] } ],
+        generationConfig: { maxOutputTokens: 16, temperature: 0.0 }
+      }
+      body = perform_json_post(resolved_uri, gemini_headers, payload, open_timeout: open_timeout, read_timeout: read_timeout)
+      text = extract_gemini_text(body)
+      raise HttpError.new("Gemini boş yanıt döndürdü") if text.blank?
+
+      { ok: true, content: text, model: agent.model_name }
+    end
+
+    def ping_openai_compatible(open_timeout:, read_timeout:)
+      payload = {
+        model: agent.model_name,
+        max_tokens: 16,
+        temperature: 0.0,
+        messages: [
+          { role: "user", content: "Ping. Reply with OK." }
+        ]
+      }
+      body = perform_json_post(resolved_uri, openai_headers, payload, open_timeout: open_timeout, read_timeout: read_timeout)
+      text = extract_openai_or_custom_text(body)
+      raise HttpError.new("API boş veya geçersiz yanıt döndürdü") if text.blank?
+
+      { ok: true, content: text, model: body["model"].presence || agent.model_name }
+    end
+
+    def complete_gemini(system:, user:, schema:, schema_name:, open_timeout:, read_timeout:)
+      schema_instruction = build_schema_instruction(schema, schema_name)
+      payload = {
+        systemInstruction: {
+          parts: [ { text: "#{system}\n\n#{schema_instruction}" } ]
+        },
+        contents: [
+          { role: "user", parts: [ { text: user } ] }
+        ],
+        generationConfig: {
+          temperature: 0.3,
+          responseMimeType: "application/json"
+        }
+      }
+
+      body = perform_json_post(resolved_uri, gemini_headers, payload, open_timeout: open_timeout, read_timeout: read_timeout)
+      raw_text = extract_gemini_text(body)
+      parsed = extract_json!(raw_text, schema)
+
+      Result.new(
+        data: parsed,
+        model: body["modelVersion"].presence || agent.model_name,
+        tokens_in: body.dig("usageMetadata", "promptTokenCount").to_i,
+        tokens_out: body.dig("usageMetadata", "candidatesTokenCount").to_i
+      )
+    end
+
+    def complete_openai_compatible(system:, user:, schema:, schema_name:, open_timeout:, read_timeout:)
+      schema_instruction = build_schema_instruction(schema, schema_name)
+      payload = {
+        model: agent.model_name,
+        temperature: 0.3,
+        messages: [
+          { role: "system", content: provider == "openai" ? system : "#{system}\n\n#{schema_instruction}" },
+          { role: "user", content: user }
+        ]
+      }
+
+      if provider == "openai"
+        payload[:response_format] = {
+          type: "json_schema",
+          json_schema: { name: schema_name, strict: true, schema: schema }
+        }
+      end
+
+      body = perform_json_post(resolved_uri, openai_headers, payload, open_timeout: open_timeout, read_timeout: read_timeout)
+      refusal = body.dig("choices", 0, "message", "refusal")
+      raise HttpError.new("Model isteği reddetti: #{refusal}") if refusal.present?
+
+      raw_text = extract_openai_or_custom_text(body)
+      parsed = extract_json!(raw_text, schema)
+
+      Result.new(
+        data: parsed,
+        model: body["model"].presence || agent.model_name,
+        tokens_in: body.dig("usage", "prompt_tokens").to_i,
+        tokens_out: body.dig("usage", "completion_tokens").to_i
+      )
+    end
+
+    def gemini_headers
+      headers = { "Content-Type" => "application/json", "Accept" => "application/json" }
+      headers["x-goog-api-key"] = api_key if api_key.present?
+      headers
+    end
+
+    def openai_headers
+      headers = { "Content-Type" => "application/json", "Accept" => "application/json" }
+      headers["Authorization"] = "Bearer #{api_key}" if api_key.present?
+      if provider == "openrouter"
+        headers["HTTP-Referer"] = ENV.fetch("APP_URL", "https://jokerai.local")
+        headers["X-Title"] = "JokerAI"
+      end
+      headers
+    end
+
+    def perform_json_post(uri, headers, payload, open_timeout:, read_timeout:)
+      response = execute_http(uri: uri, headers: headers, body: payload.to_json, open_timeout: open_timeout, read_timeout: read_timeout)
+      code = response.code.to_i
+      raw_body = response.body.to_s
+      parsed = parse_json_safe(raw_body)
+
+      unless success_response?(response, code)
+        detail = extract_error_detail(parsed, raw_body)
+        raise HttpError.new(sanitize_message("HTTP #{code}: #{detail}"), status_code: code)
+      end
+
+      raise HttpError.new("API geçerli JSON döndürmedi", status_code: code) unless parsed.is_a?(Hash)
+
+      parsed
+    rescue Net::OpenTimeout, Net::ReadTimeout, Timeout::Error
+      raise HttpError.new("Bağlantı zaman aşımına uğradı (timeout)")
+    rescue SocketError, Errno::ECONNREFUSED, Errno::EHOSTUNREACH, OpenSSL::SSL::SSLError => e
+      raise HttpError.new(sanitize_message("Ağ/SSL bağlantı hatası: #{e.message}"))
+    end
+
+    def execute_http(uri:, headers:, body:, open_timeout:, read_timeout:)
+      if @http_requester
+        return @http_requester.call(
+          uri: uri, headers: headers, body: body,
+          open_timeout: open_timeout, read_timeout: read_timeout
+        )
+      end
+
+      http = Net::HTTP.new(uri.host, uri.port)
+      http.use_ssl = (uri.scheme == "https")
+      http.open_timeout = open_timeout
+      http.read_timeout = read_timeout
+
+      request = Net::HTTP::Post.new(uri)
+      headers.each { |k, v| request[k] = v }
+      request.body = body
+      http.request(request)
+    end
+
+    def success_response?(response, code)
+      return response.success? if response.respond_to?(:success?)
+      return response.is_a?(Net::HTTPSuccess) if response.is_a?(Net::HTTPResponse)
+
+      code >= 200 && code < 300
+    end
+
+    def parse_json_safe(raw)
+      return nil if raw.strip.empty?
+
+      JSON.parse(raw)
+    rescue JSON::ParserError
+      nil
+    end
+
+    def extract_error_detail(parsed, raw_body)
+      if parsed.is_a?(Hash)
+        err = parsed["error"]
+        return err["message"].to_s if err.is_a?(Hash) && err["message"].present?
+        return err.to_s if err.is_a?(String) && err.present?
+        return parsed["message"].to_s if parsed["message"].present?
+        return parsed["detail"].to_s if parsed["detail"].present?
+      end
+      raw_body.strip.first(220).presence || "Bilinmeyen API hatası"
+    end
+
+    def extract_gemini_text(body)
+      parts = body.dig("candidates", 0, "content", "parts")
+      return "" unless parts.is_a?(Array)
+
+      parts.map { |p| p.is_a?(Hash) ? p["text"].to_s : "" }.join("\n").strip
+    end
+
+    def extract_openai_or_custom_text(body)
+      msg = body.dig("choices", 0, "message", "content")
+      return msg.to_s.strip if msg.is_a?(String) && msg.strip.present?
+      if msg.is_a?(Array)
+        joined = msg.map { |part| part.is_a?(Hash) ? part["text"].to_s : part.to_s }.join("\n").strip
+        return joined if joined.present?
+      end
+
+      choice_text = body.dig("choices", 0, "text")
+      return choice_text.to_s.strip if choice_text.present?
+
+      if provider == "custom_api"
+        %w[content response output text message result].each do |key|
+          val = body[key]
+          return val.is_a?(String) ? val.strip : val.to_json if val.present?
+        end
+        return "ok" if body["status"].to_s.downcase == "ok" || body["ok"] == true
+      end
+
+      ""
+    end
+
+    def build_schema_instruction(schema, schema_name)
+      <<~TXT
+        Yanıtını YALNIZCA geçerli tek bir JSON nesnesi olarak döndür (markdown kod bloğu veya ekstra metin yazma).
+        JSON şu şemaya uymalıdır (#{schema_name}):
+        #{schema.to_json}
+      TXT
+    end
+
+    def extract_json!(raw, schema)
+      cleaned = raw.to_s.strip
+      cleaned = cleaned.sub(/\A```(?:json)?\s*/i, "").sub(/\s*```\z/, "").strip
+      unless cleaned.start_with?("{")
+        first_brace = cleaned.index("{")
+        last_brace = cleaned.rindex("}")
+        cleaned = cleaned[first_brace..last_brace] if first_brace && last_brace && last_brace > first_brace
+      end
+
+      parsed = JSON.parse(cleaned)
+      raise HttpError.new("Model yanıtı JSON nesnesi değil") unless parsed.is_a?(Hash)
+
+      required = Array(schema[:required] || schema["required"]).map(&:to_s)
+      missing = required.reject { |key| parsed.key?(key) }
+      raise HttpError.new("Model eksik alanlar döndürdü: #{missing.join(', ')}") if missing.any?
+
+      parsed
+    rescue JSON::ParserError => e
+      raise HttpError.new("JSON ayrıştırma hatası: #{e.message}")
+    end
+
+    def sanitize_message(msg)
+      text = msg.to_s
+      text = text.gsub(api_key, "[REDACTED]") if api_key.present? && api_key.length >= 6
+      text.first(450)
+    end
+  end
+end
