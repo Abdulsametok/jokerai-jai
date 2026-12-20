@@ -183,7 +183,7 @@ export function TaskDrawer({
                     <optgroup label="Aktif Dahili LLM Ajanları">
                       {activeInternalAgents.map((a) => (
                         <option key={`agent-${a.id}`} value={`agent:${a.id}`}>
-                          [LLM · {AGENT_COST_TIER_META[a.cost_tier].shortLabel}] {a.name} ({a.model_name})
+                          [LLM · {AGENT_COST_TIER_META[a.cost_tier].shortLabel}] {a.name} ({a.llm_model})
                         </option>
                       ))}
                     </optgroup>
@@ -211,7 +211,7 @@ export function TaskDrawer({
                     {task.assigned_agent.agent_type === "internal_llm" && task.assigned_agent.provider && (
                       <span>
                         {AGENT_PROVIDER_LABEL[task.assigned_agent.provider] ?? task.assigned_agent.provider} ·{" "}
-                        <code>{task.assigned_agent.model_name}</code>
+                        <code>{task.assigned_agent.llm_model}</code>
                       </span>
                     )}
                     {task.assigned_agent.agent_type === "external_worker" &&

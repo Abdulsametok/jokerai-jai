@@ -23,7 +23,7 @@ class AgentsRegistryTest < ActionDispatch::IntegrationTest
         provider: "openai",
         endpoint_url: "https://api.openai.com/v1/chat/completions",
         api_key: secret_key,
-        model_name: "gpt-4o-mini",
+        llm_model: "gpt-4o-mini",
         system_prompt: "Sen kıdemli bir Backend Engineer'sın.",
         cost_tier: "low",
         specialties: [ "backend", "api", "rapor" ],
@@ -46,7 +46,7 @@ class AgentsRegistryTest < ActionDispatch::IntegrationTest
     # PATCH updates settings without wiping api_key_encrypted when blank
     patch "/api/agents/#{created['id']}", params: {
       agent: {
-        model_name: "gpt-4.1-mini",
+        llm_model: "gpt-4.1-mini",
         cost_tier: "high",
         specialties: "backend, mimari",
         api_key: ""
@@ -54,7 +54,7 @@ class AgentsRegistryTest < ActionDispatch::IntegrationTest
     }, as: :json, headers: json_headers
 
     assert_response :success
-    assert_equal "gpt-4.1-mini", body.dig("agent", "model_name")
+    assert_equal "gpt-4.1-mini", body.dig("agent", "llm_model")
     assert_equal [ "backend", "mimari" ], body.dig("agent", "specialties")
     assert_equal secret_key, Agent.find(created["id"]).api_key_encrypted
     refute_includes response.body, secret_key
@@ -104,7 +104,7 @@ class AgentsRegistryTest < ActionDispatch::IntegrationTest
       provider: "openai",
       endpoint_url: "https://api.openai.com/v1/chat/completions",
       api_key_encrypted: "sk-primary-123456",
-      model_name: "gpt-4.1",
+      llm_model: "gpt-4.1",
       system_prompt: "Sen kıdemli bir Backend Engineer'sın.",
       cost_tier: "high",
       specialties: %w[backend api],
@@ -118,7 +118,7 @@ class AgentsRegistryTest < ActionDispatch::IntegrationTest
       provider: "groq",
       endpoint_url: "https://api.groq.com/openai/v1/chat/completions",
       api_key_encrypted: "gsk-backup-123456",
-      model_name: "llama-3.3-70b-versatile",
+      llm_model: "llama-3.3-70b-versatile",
       system_prompt: "Sen hızlı yardımcı bir teknik analistsin.",
       cost_tier: "free",
       specialties: %w[api rapor],
@@ -150,7 +150,7 @@ class AgentsRegistryTest < ActionDispatch::IntegrationTest
             "content_markdown" => "## API\n\nHazırlandı.",
             "summary_comment" => "Backend Lead tarafından hazırlandı."
           },
-          model: agent.model_name,
+          model: agent.llm_model,
           tokens_in: 200,
           tokens_out: 150
         )
@@ -192,7 +192,7 @@ class AgentsRegistryTest < ActionDispatch::IntegrationTest
             "content_markdown" => "## Yedek\n\nGroq Free üretti.",
             "summary_comment" => "Ücretsiz yedek ajan tamamladı."
           },
-          model: agent.model_name,
+          model: agent.llm_model,
           tokens_in: 100,
           tokens_out: 90
         )

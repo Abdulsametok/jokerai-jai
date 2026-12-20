@@ -31,7 +31,7 @@ module Llm
     end
 
     def model
-      agent.model_name
+      agent.llm_model
     end
 
     # Minimal ping call used by Agents::HealthCheckService.
@@ -72,10 +72,10 @@ module Llm
       raw = agent.endpoint_url.to_s.strip
       if gemini_native?
         if raw.include?("{model}")
-          raw = raw.gsub("{model}", URI.encode_uri_component(agent.model_name))
+          raw = raw.gsub("{model}", URI.encode_uri_component(agent.llm_model))
         elsif !raw.include?(":generateContent")
           base = raw.chomp("/")
-          raw = base.end_with?("/models") ? "#{base}/#{agent.model_name}:generateContent" : "#{base}/models/#{agent.model_name}:generateContent"
+          raw = base.end_with?("/models") ? "#{base}/#{agent.llm_model}:generateContent" : "#{base}/models/#{agent.llm_model}:generateContent"
         end
       end
       URI.parse(raw)
@@ -92,12 +92,12 @@ module Llm
       text = extract_gemini_text(body)
       raise HttpError.new("Gemini boş yanıt döndürdü") if text.blank?
 
-      { ok: true, content: text, model: agent.model_name }
+      { ok: true, content: text, model: agent.llm_model }
     end
 
     def ping_openai_compatible(open_timeout:, read_timeout:)
       payload = {
-        model: agent.model_name,
+        model: agent.llm_model,
         max_tokens: 16,
         temperature: 0.0,
         messages: [
@@ -108,7 +108,7 @@ module Llm
       text = extract_openai_or_custom_text(body)
       raise HttpError.new("API boş veya geçersiz yanıt döndürdü") if text.blank?
 
-      { ok: true, content: text, model: body["model"].presence || agent.model_name }
+      { ok: true, content: text, model: body["model"].presence || agent.llm_model }
     end
 
     def complete_gemini(system:, user:, schema:, schema_name:, open_timeout:, read_timeout:)
@@ -132,7 +132,7 @@ module Llm
 
       Result.new(
         data: parsed,
-        model: body["modelVersion"].presence || agent.model_name,
+        model: body["modelVersion"].presence || agent.llm_model,
         tokens_in: body.dig("usageMetadata", "promptTokenCount").to_i,
         tokens_out: body.dig("usageMetadata", "candidatesTokenCount").to_i
       )
@@ -141,7 +141,7 @@ module Llm
     def complete_openai_compatible(system:, user:, schema:, schema_name:, open_timeout:, read_timeout:)
       schema_instruction = build_schema_instruction(schema, schema_name)
       payload = {
-        model: agent.model_name,
+        model: agent.llm_model,
         temperature: 0.3,
         messages: [
           { role: "system", content: provider == "openai" ? system : "#{system}\n\n#{schema_instruction}" },
@@ -165,7 +165,7 @@ module Llm
 
       Result.new(
         data: parsed,
-        model: body["model"].presence || agent.model_name,
+        model: body["model"].presence || agent.llm_model,
         tokens_in: body.dig("usage", "prompt_tokens").to_i,
         tokens_out: body.dig("usage", "completion_tokens").to_i
       )

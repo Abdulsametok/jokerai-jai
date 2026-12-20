@@ -116,7 +116,7 @@ module Api
         :endpoint_url,
         :api_key,
         :api_key_encrypted,
-        :model_name,
+        :llm_model,
         :system_prompt,
         :cost_tier,
         :status

@@ -203,7 +203,7 @@ class HybridExecutionRouter
 
         return Decision.new(
           mode: mode,
-          reason: "Göreve doğrudan atanan aktif ajan '#{read_field(assigned, :name)}' (#{read_field(assigned, :provider)}/#{read_field(assigned, :model_name)}, maliyet: #{tier}#{spec_note}) seçildi.",
+          reason: "Göreve doğrudan atanan aktif ajan '#{read_field(assigned, :name)}' (#{read_field(assigned, :provider)}/#{read_field(assigned, :llm_model)}, maliyet: #{tier}#{spec_note}) seçildi.",
           confidence: 0.97,
           matched_template: nil,
           selected_agent: assigned,
@@ -319,7 +319,7 @@ class HybridExecutionRouter
 
         return Decision.new(
           mode: "deep_generative",
-          reason: "#{trigger_text} için #{spec_text} ile aktif ajan '#{read_field(agent, :name)}' (#{read_field(agent, :provider)}/#{read_field(agent, :model_name)}, maliyet: #{chosen[:cost_tier]}) seçildi.#{inactive_assigned_note}",
+          reason: "#{trigger_text} için #{spec_text} ile aktif ajan '#{read_field(agent, :name)}' (#{read_field(agent, :provider)}/#{read_field(agent, :llm_model)}, maliyet: #{chosen[:cost_tier]}) seçildi.#{inactive_assigned_note}",
           confidence: 0.93,
           matched_template: nil,
           selected_agent: agent,
@@ -347,7 +347,7 @@ class HybridExecutionRouter
 
       Decision.new(
         mode: mode,
-        reason: "Basit/özet görev (bağımlı çıktı: #{dep_count}) için #{tier_note} aktif ajan '#{read_field(agent, :name)}' (#{read_field(agent, :provider)}/#{read_field(agent, :model_name)}#{spec_note}) seçildi.#{inactive_assigned_note}",
+        reason: "Basit/özet görev (bağımlı çıktı: #{dep_count}) için #{tier_note} aktif ajan '#{read_field(agent, :name)}' (#{read_field(agent, :provider)}/#{read_field(agent, :llm_model)}#{spec_note}) seçildi.#{inactive_assigned_note}",
         confidence: 0.89,
         matched_template: nil,
         selected_agent: agent,

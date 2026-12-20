@@ -381,10 +381,10 @@ function AgentCard({
             </div>
             <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-zinc-500">
               <code className="rounded bg-zinc-100 px-1.5 py-0.5 text-[11px] text-zinc-700">{agent.slug}</code>
-              {!isExternal && agent.model_name && (
+              {!isExternal && agent.llm_model && (
                 <>
                   <code className="rounded bg-zinc-100 px-1.5 py-0.5 text-[11px] text-zinc-800">
-                    {agent.model_name}
+                    {agent.llm_model}
                   </code>
                   <span className={cx("rounded-full border px-2 py-0.5 text-[10px] font-semibold", costMeta.badgeClass)}>
                     {costMeta.label}
@@ -545,7 +545,7 @@ function AgentFormModal({
   const [endpointUrl, setEndpointUrl] = useState(agent?.endpoint_url ?? initialDefaults.endpoint_url);
   const [apiKey, setApiKey] = useState("");
   const [showKey, setShowKey] = useState(false);
-  const [modelName, setModelName] = useState(agent?.model_name ?? initialDefaults.model_name);
+  const [modelName, setModelName] = useState(agent?.llm_model ?? initialDefaults.llm_model);
   const [costTier, setCostTier] = useState<AgentCostTier>(agent?.cost_tier ?? initialDefaults.cost_tier);
   const [specialtiesInput, setSpecialtiesInput] = useState((agent?.specialties ?? []).join(", "));
   const [systemPrompt, setSystemPrompt] = useState(agent?.system_prompt ?? "");
@@ -564,7 +564,7 @@ function AgentFormModal({
     setProvider(next);
     if (!isEdit) {
       if (!endpointUrl || endpointUrl === prevDefaults.endpoint_url) setEndpointUrl(nextDefaults.endpoint_url);
-      if (!modelName || modelName === prevDefaults.model_name) setModelName(nextDefaults.model_name);
+      if (!modelName || modelName === prevDefaults.llm_model) setModelName(nextDefaults.llm_model);
       if (costTier === prevDefaults.cost_tier) setCostTier(nextDefaults.cost_tier);
     }
   }
@@ -585,7 +585,7 @@ function AgentFormModal({
     if (agentType === "internal_llm") {
       payload.provider = provider;
       payload.endpoint_url = endpointUrl.trim();
-      payload.model_name = modelName.trim();
+      payload.llm_model = modelName.trim();
       payload.cost_tier = costTier;
       if (apiKey.trim()) payload.api_key = apiKey.trim();
     }

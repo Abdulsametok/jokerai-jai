@@ -79,7 +79,7 @@ module Llm
       [ result.data, run ]
     rescue StandardError => e
       record(
-        kind, started, agent&.model_name || client_model, 0, 0, user_record, goal, task,
+        kind, started, agent&.llm_model || client_model, 0, 0, user_record, goal, task,
         error: e, execution_mode: effective_mode, decision_reason: effective_reason, confidence_score: confidence_score,
         agent: agent
       )
@@ -107,7 +107,7 @@ module Llm
       rescue StandardError => primary_error
         Rails.logger.warn("[Llm] Dynamic agent '#{agent.name}' (##{agent.id}) failed: #{primary_error.class}: #{primary_error.message}")
         record(
-          kind, started, agent.model_name, 0, 0, user_record, goal, task,
+          kind, started, agent.llm_model, 0, 0, user_record, goal, task,
           error: primary_error, execution_mode: execution_mode, decision_reason: decision_reason,
           confidence_score: confidence_score, agent: agent
         )
@@ -134,7 +134,7 @@ module Llm
             last_error = fb_error
             Rails.logger.warn("[Llm] Fallback free agent '#{fallback_agent.name}' (##{fallback_agent.id}) failed: #{fb_error.class}: #{fb_error.message}")
             record(
-              kind, fb_started, fallback_agent.model_name, 0, 0, user_record, goal, task,
+              kind, fb_started, fallback_agent.llm_model, 0, 0, user_record, goal, task,
               error: fb_error, execution_mode: "light_generative", decision_reason: decision_reason,
               confidence_score: confidence_score, agent: fallback_agent
             )
@@ -144,7 +144,7 @@ module Llm
         # No fallback succeeded: gracefully hand off to human (needs_human).
         handoff_reason = "Seçilen ajan '#{agent.name}' çalışma sırasında hata verdi (#{last_error.message.to_s.first(180)}) ve devreye alınabilecek aktif ücretsiz yedek ajan bulunamadığı için görev insana devredildi."
         handoff_run = record(
-          kind, started, agent.model_name, 0, 0, user_record, goal, task,
+          kind, started, agent.llm_model, 0, 0, user_record, goal, task,
           execution_mode: "human_handoff", decision_reason: handoff_reason, confidence_score: 0.5,
           agent: agent
         )

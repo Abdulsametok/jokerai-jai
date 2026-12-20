@@ -75,7 +75,7 @@ export type AgentSummary = {
   slug: string;
   agent_type: AgentType;
   provider: AgentProvider | null;
-  model_name: string | null;
+  llm_model: string | null;
   cost_tier: AgentCostTier;
   specialties: string[];
   role_summary: string | null;

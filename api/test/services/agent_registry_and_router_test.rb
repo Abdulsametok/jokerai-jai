@@ -44,7 +44,7 @@ class AgentRegistryAndRouterTest < Minitest::Test
   end
 
   class FakeAgent
-    attr_accessor :id, :name, :provider, :endpoint_url, :api_key_encrypted, :model_name,
+    attr_accessor :id, :name, :provider, :endpoint_url, :api_key_encrypted, :llm_model,
                   :system_prompt, :cost_tier, :specialties, :status, :last_health_check_at,
                   :avg_latency_ms, :last_error_message
 
@@ -65,7 +65,7 @@ class AgentRegistryAndRouterTest < Minitest::Test
       provider: "groq",
       endpoint_url: "https://api.groq.com/openai/v1/chat/completions",
       api_key_encrypted: "gsk_super_secret_token_999",
-      model_name: "llama-3.3-70b-versatile",
+      llm_model: "llama-3.3-70b-versatile",
       status: "pending_test"
     )
 
@@ -96,7 +96,7 @@ class AgentRegistryAndRouterTest < Minitest::Test
       provider: "openai",
       endpoint_url: "https://api.openai.com/v1/chat/completions",
       api_key_encrypted: secret,
-      model_name: "gpt-4o-mini",
+      llm_model: "gpt-4o-mini",
       status: "pending_test"
     )
 
@@ -123,7 +123,7 @@ class AgentRegistryAndRouterTest < Minitest::Test
       provider: "gemini",
       endpoint_url: "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent",
       api_key_encrypted: "AIzaSyTestKey12345",
-      model_name: "gemini-2.0-flash",
+      llm_model: "gemini-2.0-flash",
       status: "pending_test"
     )
 
@@ -142,7 +142,7 @@ class AgentRegistryAndRouterTest < Minitest::Test
       provider: "gemini",
       endpoint_url: "https://generativelanguage.googleapis.com/v1beta",
       api_key_encrypted: "AIzaSyTestKey98765",
-      model_name: "gemini-2.0-flash",
+      llm_model: "gemini-2.0-flash",
       status: "active"
     )
 
@@ -180,11 +180,11 @@ class AgentRegistryAndRouterTest < Minitest::Test
 
   def test_router_respects_direct_assigned_active_agent
     backend_agent = FakeAgent.new(
-      id: 10, name: "Backend Pro", provider: "openai", model_name: "gpt-4o",
+      id: 10, name: "Backend Pro", provider: "openai", llm_model: "gpt-4o",
       cost_tier: "high", specialties: %w[backend api], status: "active", avg_latency_ms: 420
     )
     free_agent = FakeAgent.new(
-      id: 11, name: "Free Helper", provider: "groq", model_name: "llama-3.3-70b-versatile",
+      id: 11, name: "Free Helper", provider: "groq", llm_model: "llama-3.3-70b-versatile",
       cost_tier: "free", specialties: %w[rapor ozet], status: "active", avg_latency_ms: 180
     )
 
@@ -201,15 +201,15 @@ class AgentRegistryAndRouterTest < Minitest::Test
 
   def test_router_prefers_free_active_agent_for_simple_tasks_and_ignores_inactive
     pending_free = FakeAgent.new(
-      id: 1, name: "Pending Free", provider: "groq", model_name: "m1",
+      id: 1, name: "Pending Free", provider: "groq", llm_model: "m1",
       cost_tier: "free", specialties: %w[rapor], status: "pending_test", avg_latency_ms: 50
     )
     paid_active = FakeAgent.new(
-      id: 2, name: "Paid Agent", provider: "openai", model_name: "gpt-4o",
+      id: 2, name: "Paid Agent", provider: "openai", llm_model: "gpt-4o",
       cost_tier: "high", specialties: %w[rapor analiz], status: "active", avg_latency_ms: 200
     )
     free_active = FakeAgent.new(
-      id: 3, name: "Gemini Free", provider: "gemini", model_name: "gemini-2.0-flash",
+      id: 3, name: "Gemini Free", provider: "gemini", llm_model: "gemini-2.0-flash",
       cost_tier: "free", specialties: %w[rapor], status: "active", avg_latency_ms: 250
     )
 
@@ -225,11 +225,11 @@ class AgentRegistryAndRouterTest < Minitest::Test
 
   def test_router_selects_specialty_matched_agent_for_complex_task_or_hands_off_to_human
     backend_agent = FakeAgent.new(
-      id: 20, name: "Senior Backend", provider: "openai", model_name: "gpt-4.1",
+      id: 20, name: "Senior Backend", provider: "openai", llm_model: "gpt-4.1",
       cost_tier: "high", specialties: %w[backend api], status: "active", avg_latency_ms: 350
     )
     marketing_agent = FakeAgent.new(
-      id: 21, name: "Marketing Writer", provider: "groq", model_name: "llama-3.3-70b-versatile",
+      id: 21, name: "Marketing Writer", provider: "groq", llm_model: "llama-3.3-70b-versatile",
       cost_tier: "free", specialties: %w[pazarlama sosyalmedya], status: "active", avg_latency_ms: 120
     )
 
@@ -253,7 +253,7 @@ class AgentRegistryAndRouterTest < Minitest::Test
 
   def test_router_hands_off_when_no_active_agents_exist_in_registry
     error_agent = FakeAgent.new(
-      id: 30, name: "Errored", provider: "openai", model_name: "gpt-4o-mini",
+      id: 30, name: "Errored", provider: "openai", llm_model: "gpt-4o-mini",
       cost_tier: "low", specialties: %w[genel], status: "error"
     )
 

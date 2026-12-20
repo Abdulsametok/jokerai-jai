@@ -139,36 +139,36 @@ export const AGENT_PROVIDER_LABEL: Record<AgentProvider, string> = {
 
 export const AGENT_PROVIDER_DEFAULTS: Record<
   AgentProvider,
-  { endpoint_url: string; model_name: string; cost_tier: AgentCostTier }
+  { endpoint_url: string; llm_model: string; cost_tier: AgentCostTier }
 > = {
   gemini: {
     endpoint_url: "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent",
-    model_name: "gemini-2.0-flash",
+    llm_model: "gemini-2.0-flash",
     cost_tier: "free",
   },
   openai: {
     endpoint_url: "https://api.openai.com/v1/chat/completions",
-    model_name: "gpt-4o-mini",
+    llm_model: "gpt-4o-mini",
     cost_tier: "low",
   },
   groq: {
     endpoint_url: "https://api.groq.com/openai/v1/chat/completions",
-    model_name: "llama-3.3-70b-versatile",
+    llm_model: "llama-3.3-70b-versatile",
     cost_tier: "free",
   },
   openrouter: {
     endpoint_url: "https://openrouter.ai/api/v1/chat/completions",
-    model_name: "meta-llama/llama-3.3-70b-instruct:free",
+    llm_model: "meta-llama/llama-3.3-70b-instruct:free",
     cost_tier: "free",
   },
   huggingface: {
     endpoint_url: "https://router.huggingface.co/v1/chat/completions",
-    model_name: "Qwen/Qwen2.5-7B-Instruct",
+    llm_model: "Qwen/Qwen2.5-7B-Instruct",
     cost_tier: "free",
   },
   custom_api: {
     endpoint_url: "https://api.example.com/v1/chat/completions",
-    model_name: "custom-model",
+    llm_model: "custom-model",
     cost_tier: "low",
   },
 };

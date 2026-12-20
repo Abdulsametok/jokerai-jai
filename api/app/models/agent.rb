@@ -36,7 +36,7 @@ class Agent < ApplicationRecord
   # Push-based internal_llm fields are required only for internal_llm agents.
   validates :provider, presence: true, inclusion: { in: PROVIDERS }, if: :internal_llm?
   validates :endpoint_url, presence: true, length: { maximum: 500 }, if: :internal_llm?
-  validates :model_name, presence: true, length: { maximum: 160 }, if: :internal_llm?
+  validates :llm_model, presence: true, length: { maximum: 160 }, if: :internal_llm?
   validate :valid_endpoint_url, if: -> { endpoint_url.present? }
 
   scope :external_workers, -> { where(agent_type: "external_worker") }
@@ -147,7 +147,7 @@ class Agent < ApplicationRecord
     self.agent_type = agent_type.presence&.to_s&.strip&.downcase || "external_worker"
     self.provider = provider.presence&.to_s&.strip&.downcase
     self.endpoint_url = endpoint_url.presence&.to_s&.strip
-    self.model_name = model_name.presence&.to_s&.strip
+    self.llm_model = llm_model.presence&.to_s&.strip
     self.cost_tier = cost_tier.presence&.to_s&.strip&.downcase || "free"
 
     default_status = external_worker? ? "offline" : "pending_test"

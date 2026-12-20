@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_20_020000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_20_030000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -59,7 +59,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_20_020000) do
     t.string "endpoint_url"
     t.string "api_key_encrypted"
     t.string "api_token_digest", null: false
-    t.string "model_name"
+    t.string "llm_model"
     t.text "system_prompt"
     t.string "cost_tier", default: "free", null: false
     t.jsonb "specialties", default: [], null: false
