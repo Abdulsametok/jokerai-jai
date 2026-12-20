@@ -3,12 +3,14 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Sparkles } from "lucide-react";
+import { GitBranch, Sparkles } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
 import { formatDateTime } from "@/lib/format";
-import type { Goal } from "@/lib/types";
+import type { Goal, ProjectSummary } from "@/lib/types";
 import { AgentAvatar, Button } from "@/components/ui";
+import { useSession } from "@/components/session";
+import { GithubDialog } from "@/components/project/github-dialog";
 
 const EXAMPLES = [
   "Edge AI anomali tespit modelinde INT8 kuantizasyon ile çıkarım gecikmesini %35 azalt",
@@ -25,12 +27,15 @@ const STATUS_LABEL: Record<Goal["status"], string> = {
 
 export function NewGoalScreen() {
   const router = useRouter();
+  const { me, refresh: refreshSession } = useSession();
   const { data } = useApi<{ goals: Goal[] }>("/goals");
+  const { data: projectsData } = useApi<{ projects: ProjectSummary[] }>("/projects");
   const [title, setTitle] = useState("");
   const [context, setContext] = useState("");
   const [deadline, setDeadline] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [showGithub, setShowGithub] = useState(false);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -65,7 +70,36 @@ export function NewGoalScreen() {
         </div>
       </div>
 
-      <form onSubmit={submit} className="mt-8 space-y-4 rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
+      {!me.github_connected ? (
+        <div className="mt-6 rounded-2xl border border-zinc-200 bg-zinc-900 p-5 text-white shadow-sm">
+          <p className="text-sm leading-relaxed text-zinc-100">
+            Bir yazılım projesiyle ilgili plan kuracaksanız eğer lütfen GitHub&apos;ınızı bağlayın ve gerisini
+            JokerAI&apos;a bırakın.
+          </p>
+          <div className="mt-3">
+            <Button type="button" variant="agent" size="sm" onClick={() => setShowGithub(true)}>
+              <GitBranch size={14} /> GitHub Bağla
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs text-emerald-900">
+          <span className="inline-flex items-center gap-2 font-medium">
+            <span className="h-2 w-2 rounded-full bg-emerald-500" />
+            <GitBranch size={14} className="text-emerald-700" />
+            GitHub: Bağlı (@{me.github_username}) — repolarınıza erişim yetkisi aktif.
+          </span>
+          <button
+            type="button"
+            onClick={() => setShowGithub(true)}
+            className="font-semibold text-emerald-800 underline-offset-2 hover:underline"
+          >
+            Repolarımı Yönet
+          </button>
+        </div>
+      )}
+
+      <form onSubmit={submit} className="mt-6 space-y-4 rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
         <div>
           <label className="mb-1 block text-sm font-medium text-zinc-700" htmlFor="goal-title">
             Hedef
@@ -144,6 +178,13 @@ export function NewGoalScreen() {
             ))}
           </ul>
         </div>
+      )}
+      {showGithub && (
+        <GithubDialog
+          projects={projectsData?.projects ?? []}
+          onClose={() => setShowGithub(false)}
+          onStatusChanged={refreshSession}
+        />
       )}
     </div>
   );

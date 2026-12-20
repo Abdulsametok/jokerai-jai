@@ -33,6 +33,12 @@ module Github
       request(:get, "/user")
     end
 
+    def viewer_emails
+      request(:get, "/user/emails")
+    rescue Error
+      []
+    end
+
     def list_repos(per_page: 50)
       request(:get, "/user/repos?sort=updated&affiliation=owner,collaborator&per_page=#{per_page.to_i.clamp(1, 100)}")
     end

@@ -7,6 +7,7 @@ Rails.application.routes.draw do
     get "health/job_check/:id" => "health#show_job_check"
 
     resource :session, only: %i[show create destroy]
+    post "session/github" => "sessions#github_login"
     get "me" => "sessions#show"
     resources :users, only: %i[index create]
 

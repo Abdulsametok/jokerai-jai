@@ -19,7 +19,7 @@ import {
 import { api, ApiError } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
 import { authClient } from "@/lib/auth-client";
-import type { GithubRepo, ProjectDetail } from "@/lib/types";
+import type { GithubRepo, ProjectDetail, ProjectSummary } from "@/lib/types";
 import { Button, Spinner, cx } from "../ui";
 
 type GithubStatus = {
@@ -29,13 +29,17 @@ type GithubStatus = {
 };
 
 export function GithubDialog({
-  project,
+  project = null,
+  projects = [],
   onClose,
   onUpdated,
+  onStatusChanged,
 }: {
-  project: ProjectDetail;
+  project?: ProjectDetail | null;
+  projects?: ProjectSummary[];
   onClose: () => void;
-  onUpdated: (project: ProjectDetail) => void;
+  onUpdated?: (project: ProjectDetail) => void;
+  onStatusChanged?: () => void;
 }) {
   const { data: statusData, mutate: mutateStatus } = useApi<GithubStatus>("/github/status");
   const connected = Boolean(statusData?.connected);
@@ -46,12 +50,18 @@ export function GithubDialog({
     mutate: mutateRepos,
   } = useApi<{ username: string; repos: GithubRepo[] }>(connected ? "/github/repos" : null);
 
+  const manageableProjects = projects.filter((p) => p.role === "owner" || p.role === "admin");
+  const [selectedProjectId, setSelectedProjectId] = useState<string>(() =>
+    project ? String(project.id) : manageableProjects[0] ? String(manageableProjects[0].id) : "",
+  );
+  const targetProjectId = project ? project.id : selectedProjectId ? Number(selectedProjectId) : null;
+
   const [tab, setTab] = useState<"select" | "create">("select");
   const [search, setSearch] = useState("");
   const [showPat, setShowPat] = useState(false);
   const [patToken, setPatToken] = useState("");
   const [newName, setNewName] = useState(() =>
-    project.name
+    (project?.name ?? "jokerai-projesi")
       .replace(/İ/g, "i")
       .replace(/I/g, "i")
       .toLowerCase()
@@ -65,7 +75,7 @@ export function GithubDialog({
       .replace(/^-+|-+$/g, "")
       .slice(0, 48),
   );
-  const [newDesc, setNewDesc] = useState(project.description ?? "");
+  const [newDesc, setNewDesc] = useState(project?.description ?? "");
   const [newPrivate, setNewPrivate] = useState(true);
 
   const [busy, setBusy] = useState(false);
@@ -84,7 +94,8 @@ export function GithubDialog({
     setOauthBusy(true);
     setError(null);
     try {
-      const callbackURL = `${window.location.origin}/projects/${project.id}?github_sync=1`;
+      const targetPath = project ? `/projects/${project.id}` : window.location.pathname || "/my-tasks";
+      const callbackURL = `${window.location.origin}${targetPath}?github_sync=1`;
       const res = await authClient.signIn.social({
         provider: "github",
         callbackURL,
@@ -110,6 +121,7 @@ export function GithubDialog({
       setShowPat(false);
       await mutateStatus();
       await mutateRepos();
+      onStatusChanged?.();
       setNotice("GitHub hesabı başarıyla bağlandı.");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "GitHub bağlantısı başarısız.");
@@ -125,6 +137,7 @@ export function GithubDialog({
     try {
       await api("/github/disconnect", { method: "DELETE" });
       await mutateStatus();
+      onStatusChanged?.();
       setNotice("GitHub hesap bağlantısı kaldırıldı.");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Bağlantı kesilemedi.");
@@ -134,18 +147,23 @@ export function GithubDialog({
   }
 
   async function linkRepo(fullName: string) {
+    if (!targetProjectId) {
+      setError("Bu repoyu bağlamak için önce bir JokerAI projesi seçin.");
+      return;
+    }
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
       const res = await api<{ project: ProjectDetail; workflow_error: string | null }>(
-        `/projects/${project.id}/github/link`,
+        `/projects/${targetProjectId}/github/link`,
         {
           method: "POST",
           body: { repo_full_name: fullName, install_workflow: true },
         },
       );
-      onUpdated(res.project);
+      onUpdated?.(res.project);
+      onStatusChanged?.();
       if (res.workflow_error) {
         setNotice(`Repo bağlandı (${fullName}), ancak workflow kurulumu uyarı verdi: ${res.workflow_error}`);
       } else {
@@ -171,12 +189,17 @@ export function GithubDialog({
           name: newName.trim(),
           description: newDesc.trim(),
           private: newPrivate,
-          project_id: project.id,
+          project_id: targetProjectId,
         },
       });
-      if (res.project) onUpdated(res.project);
+      if (res.project) onUpdated?.(res.project);
+      onStatusChanged?.();
       await mutateRepos();
-      setNotice(`Yeni repo '${res.repo.full_name}' oluşturuldu, projeye bağlandı ve Claude Code workflow'u kuruldu!`);
+      setNotice(
+        targetProjectId
+          ? `Yeni repo '${res.repo.full_name}' oluşturuldu, projeye bağlandı ve Claude Code workflow'u kuruldu!`
+          : `Yeni GitHub reposu '${res.repo.full_name}' başarıyla oluşturuldu!`,
+      );
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Yeni GitHub reposu oluşturulamadı.");
     } finally {
@@ -185,6 +208,7 @@ export function GithubDialog({
   }
 
   async function reinstallWorkflow() {
+    if (!project) return;
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -192,7 +216,7 @@ export function GithubDialog({
       const res = await api<{ project: ProjectDetail }>(`/projects/${project.id}/github/install_workflow`, {
         method: "POST",
       });
-      onUpdated(res.project);
+      onUpdated?.(res.project);
       setNotice(".github/workflows/jokerai-claude.yml başarıyla güncellendi.");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Workflow kurulamadı.");
@@ -202,6 +226,7 @@ export function GithubDialog({
   }
 
   async function unlinkRepo() {
+    if (!project) return;
     if (!confirm("Bu projenin GitHub repo bağlantısı kaldırılsın mı?")) return;
     setBusy(true);
     setError(null);
@@ -209,7 +234,8 @@ export function GithubDialog({
       const res = await api<{ project: ProjectDetail }>(`/projects/${project.id}/github/link`, {
         method: "DELETE",
       });
-      onUpdated(res.project);
+      onUpdated?.(res.project);
+      onStatusChanged?.();
       setNotice("Projenin GitHub repo bağlantısı kaldırıldı.");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Bağlantı kaldırılamadı.");
@@ -250,7 +276,7 @@ export function GithubDialog({
             </div>
           )}
 
-          {project.github_repo_full_name && (
+          {project?.github_repo_full_name && (
             <div className="space-y-2.5 rounded-xl border border-emerald-200 bg-emerald-50/60 p-3.5 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
@@ -357,6 +383,26 @@ export function GithubDialog({
                 </button>
               </div>
 
+              {!project && manageableProjects.length > 0 && (
+                <div className="rounded-lg border border-zinc-200 bg-white px-3.5 py-2.5 text-xs">
+                  <label className="mb-1 block font-medium text-zinc-700">
+                    Bağlanacak JokerAI Projesi (isteğe bağlı)
+                  </label>
+                  <select
+                    className="input h-9 text-xs"
+                    value={selectedProjectId}
+                    onChange={(e) => setSelectedProjectId(e.target.value)}
+                  >
+                    <option value="">Sadece GitHub repolarını yönet (projeye bağlama)</option>
+                    {manageableProjects.map((p) => (
+                      <option key={p.id} value={String(p.id)}>
+                        {p.name} {p.github_repo_full_name ? `(${p.github_repo_full_name})` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               <div className="grid grid-cols-2 gap-2 rounded-xl bg-zinc-100 p-1 text-xs">
                 <button
                   type="button"
@@ -399,7 +445,12 @@ export function GithubDialog({
                   ) : (
                     <ul className="max-h-72 divide-y divide-zinc-100 overflow-y-auto rounded-xl border border-zinc-200">
                       {filteredRepos.map((repo) => {
-                        const isLinked = project.github_repo_full_name === repo.full_name;
+                        const selectedSummary = !project
+                          ? manageableProjects.find((p) => p.id === targetProjectId)
+                          : null;
+                        const isLinked =
+                          project?.github_repo_full_name === repo.full_name ||
+                          selectedSummary?.github_repo_full_name === repo.full_name;
                         return (
                           <li
                             key={repo.id}
@@ -412,20 +463,38 @@ export function GithubDialog({
                                 ) : (
                                   <Unlock size={12} className="shrink-0 text-zinc-400" />
                                 )}
-                                <span className="truncate">{repo.full_name}</span>
+                                <a
+                                  href={repo.html_url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="truncate hover:underline"
+                                >
+                                  {repo.full_name}
+                                </a>
                               </div>
                               {repo.description && (
                                 <p className="mt-0.5 truncate text-[11px] text-zinc-500">{repo.description}</p>
                               )}
                             </div>
-                            <Button
-                              size="sm"
-                              variant={isLinked ? "secondary" : "primary"}
-                              disabled={busy || isLinked}
-                              onClick={() => linkRepo(repo.full_name)}
-                            >
-                              {isLinked ? "Bağlı" : "Seç & Workflow Kur"}
-                            </Button>
+                            {targetProjectId ? (
+                              <Button
+                                size="sm"
+                                variant={isLinked ? "secondary" : "primary"}
+                                disabled={busy || isLinked}
+                                onClick={() => linkRepo(repo.full_name)}
+                              >
+                                {isLinked ? "Bağlı" : "Seç & Workflow Kur"}
+                              </Button>
+                            ) : (
+                              <a
+                                href={repo.html_url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 rounded-md border border-zinc-200 px-2 py-1 text-[11px] font-medium text-zinc-700 hover:bg-zinc-100"
+                              >
+                                GitHub&apos;da Aç <ExternalLink size={11} />
+                              </a>
+                            )}
                           </li>
                         );
                       })}
@@ -464,7 +533,11 @@ export function GithubDialog({
                   <div className="flex justify-end pt-1">
                     <Button type="submit" size="sm" variant="agent" disabled={busy}>
                       <Sparkles size={13} />
-                      {busy ? "Oluşturuluyor..." : "GitHub'da Oluştur, Bağla & Workflow Kur"}
+                      {busy
+                        ? "Oluşturuluyor..."
+                        : targetProjectId
+                          ? "GitHub'da Oluştur, Bağla & Workflow Kur"
+                          : "GitHub'da Yeni Repo Oluştur"}
                     </Button>
                   </div>
                 </form>

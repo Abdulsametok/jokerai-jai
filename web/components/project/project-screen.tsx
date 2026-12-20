@@ -27,6 +27,7 @@ import { MembersButton } from "./members-button";
 import { WebhooksDialog } from "./webhooks-dialog";
 import { BreakdownDialog } from "./breakdown-dialog";
 import { GithubDialog } from "./github-dialog";
+import { useSession } from "../session";
 
 type LiveToast = {
   id: string;
@@ -37,6 +38,7 @@ type LiveToast = {
 };
 
 export function ProjectScreen({ id }: { id: number }) {
+  const { refresh: refreshSession } = useSession();
   const key = `/projects/${id}`;
   const { data, error, mutate } = useApi<{ project: ProjectDetail }>(key, {
     refreshInterval: 0,
@@ -61,62 +63,6 @@ export function ProjectScreen({ id }: { id: number }) {
       setToasts((prev) => prev.filter((t) => t.id !== tid));
     }, 6000);
   }
-
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const url = new URL(window.location.href);
-    if (url.searchParams.get("github_sync") !== "1") return;
-
-    url.searchParams.delete("github_sync");
-    window.history.replaceState({}, "", url.toString());
-
-    void (async () => {
-      try {
-        const res = await fetch("/api/github/sync-token", { method: "POST" });
-        const payload = (await res.json().catch(() => null)) as {
-          connected?: boolean;
-          username?: string;
-          needs_browser_forward?: boolean;
-          access_token?: string;
-          error?: string;
-        } | null;
-
-        if (res.ok && payload?.needs_browser_forward && payload.access_token) {
-          const connected = await api<{ connected: boolean; username: string }>("/github/connect", {
-            method: "POST",
-            body: { access_token: payload.access_token },
-          });
-          setShowGithub(true);
-          pushToast({
-            title: `GitHub bağlandı (@${connected.username ?? "github"})`,
-            subtitle: "Şimdi bir repo seçebilir veya yeni repo oluşturabilirsiniz.",
-            tone: "agent",
-          });
-        } else if (res.ok && payload?.connected) {
-          setShowGithub(true);
-          pushToast({
-            title: `GitHub bağlandı (@${payload?.username ?? "github"})`,
-            subtitle: "Şimdi bir repo seçebilir veya yeni repo oluşturabilirsiniz.",
-            tone: "agent",
-          });
-        } else {
-          setShowGithub(true);
-          pushToast({
-            title: "GitHub token senkronizasyonu tamamlanamadı",
-            subtitle: payload?.error ?? "Lütfen tekrar deneyin",
-            tone: "alert",
-          });
-        }
-      } catch (e) {
-        setShowGithub(true);
-        pushToast({
-          title: "GitHub bağlantısı tamamlanamadı",
-          subtitle: e instanceof Error ? e.message : "Lütfen tekrar deneyin",
-          tone: "alert",
-        });
-      }
-    })();
-  }, []);
 
   useEffect(() => {
     if (!liveEnabled) return;
@@ -212,7 +158,7 @@ export function ProjectScreen({ id }: { id: number }) {
   };
 
   return (
-    <div className="flex h-screen flex-col">
+    <div className="flex min-h-0 flex-1 flex-col">
       <header className="border-b border-zinc-200 bg-white px-6 pb-0 pt-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0 flex-1 basis-72">
@@ -267,20 +213,18 @@ export function ProjectScreen({ id }: { id: number }) {
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
-            {isManager && (
-              <Button
-                size="sm"
-                variant={project.github_repo_full_name ? "secondary" : "primary"}
-                onClick={() => setShowGithub(true)}
-              >
-                <GitBranch size={14} className={cx(project.github_repo_full_name && "text-emerald-600")} />
-                {project.github_repo_full_name ? (
-                  <span className="max-w-36 truncate">{project.github_repo_full_name}</span>
-                ) : (
-                  "GitHub Bağla"
-                )}
-              </Button>
-            )}
+            <Button
+              size="sm"
+              variant={project.github_repo_full_name ? "secondary" : "primary"}
+              onClick={() => setShowGithub(true)}
+            >
+              <GitBranch size={14} className={cx(project.github_repo_full_name && "text-emerald-600")} />
+              {project.github_repo_full_name ? (
+                <span className="max-w-36 truncate">{project.github_repo_full_name}</span>
+              ) : (
+                "GitHub Repo Bağla"
+              )}
+            </Button>
             <Button size="sm" variant="agent" onClick={() => setShowBreakdown(true)}>
               <Wand2 size={14} /> Metinden Görev Parçala
             </Button>
@@ -405,6 +349,7 @@ export function ProjectScreen({ id }: { id: number }) {
           onUpdated={(updated) => {
             void mutate({ project: updated }, false);
           }}
+          onStatusChanged={refreshSession}
         />
       )}
 

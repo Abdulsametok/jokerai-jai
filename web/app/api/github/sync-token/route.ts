@@ -22,6 +22,14 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const mode = req.nextUrl.searchParams.get("mode");
+    if (mode === "login") {
+      return NextResponse.json(
+        { needs_browser_forward: true, access_token: accessToken },
+        { headers: { "Cache-Control": "no-store" } },
+      );
+    }
+
     const cookieHeader = req.headers.get("cookie") || "";
     if (cookieHeader.includes("jokerai_session=")) {
       const railsRes = await fetch(`${API_URL}/api/github/connect`, {

@@ -1,8 +1,10 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { GitBranch, Loader2 } from "lucide-react";
 import { api } from "@/lib/api";
+import { authClient } from "@/lib/auth-client";
 import { Logo } from "@/components/logo";
 import { ApiStatus } from "@/components/api-status";
 import { Button } from "@/components/ui";
@@ -22,6 +24,63 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [githubBusy, setGithubBusy] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("github_login") !== "1") return;
+
+    url.searchParams.delete("github_login");
+    window.history.replaceState({}, "", url.toString());
+
+    void (async () => {
+      setGithubBusy(true);
+      setError(null);
+      try {
+        const res = await fetch("/api/github/sync-token?mode=login", { method: "POST" });
+        const payload = (await res.json().catch(() => null)) as {
+          access_token?: string;
+          error?: string;
+        } | null;
+
+        if (!res.ok || !payload?.access_token) {
+          throw new Error(payload?.error || "GitHub oturumu doğrulanamadı. Lütfen tekrar deneyin.");
+        }
+
+        await api("/session/github", {
+          method: "POST",
+          body: { access_token: payload.access_token },
+        });
+        router.replace("/my-tasks");
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "GitHub ile giriş tamamlanamadı.");
+        setGithubBusy(false);
+      }
+    })();
+  }, [router]);
+
+  async function signInWithGithub() {
+    setGithubBusy(true);
+    setError(null);
+    try {
+      const callbackURL = `${window.location.origin}/login?github_login=1`;
+      const res = await authClient.signIn.social({
+        provider: "github",
+        callbackURL,
+      });
+      if (res?.error) {
+        setError(
+          res.error.message ||
+            "GitHub OAuth başlatılamadı. Vercel ortam değişkenlerini (GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET) kontrol edin.",
+        );
+        setGithubBusy(false);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "GitHub ile giriş başlatılamadı.");
+      setGithubBusy(false);
+    }
+  }
 
   async function submit(e?: FormEvent, override?: { email: string; password: string }) {
     e?.preventDefault();
@@ -54,7 +113,7 @@ export default function LoginPage() {
           </p>
           <ul className="space-y-2 text-sm text-zinc-300">
             <li>· Proje ve görev yönetimi, liste ve pano görünümü</li>
-            <li>· Yorum, @bahsetme, Görevlerim ve gelen kutusu</li>
+            <li>· GitHub bağlantısı → bulut Claude Code ile otomatik PR</li>
             <li>· Hedef → plan → otomatik yürütme → insan onayı</li>
           </ul>
         </div>
@@ -65,12 +124,30 @@ export default function LoginPage() {
         <div className="lg:hidden">
           <Logo dark />
         </div>
-        <div className="w-full max-w-sm space-y-6">
+        <div className="w-full max-w-sm space-y-5">
           <div>
             <h2 className="text-2xl font-semibold">{mode === "login" ? "Giriş yap" : "Hesap oluştur"}</h2>
             <p className="mt-1 text-sm text-zinc-500">
-              {mode === "login" ? "Hesabınla ya da bir demo kullanıcıyla devam et." : "Kendi çalışma alanını oluştur."}
+              {mode === "login"
+                ? "GitHub hesabınla tek tıkla bağlan veya normal girişle devam et."
+                : "Kendi çalışma alanını oluştur."}
             </p>
+          </div>
+
+          <button
+            type="button"
+            disabled={busy || githubBusy}
+            onClick={signInWithGithub}
+            className="flex w-full items-center justify-center gap-2.5 rounded-lg bg-zinc-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-zinc-800 disabled:opacity-60"
+          >
+            {githubBusy ? <Loader2 size={16} className="animate-spin text-lime-400" /> : <GitBranch size={16} className="text-lime-400" />}
+            {githubBusy ? "GitHub ile bağlanılıyor..." : "GitHub ile Giriş Yap"}
+          </button>
+
+          <div className="flex items-center gap-3 text-xs text-zinc-400">
+            <span className="h-px flex-1 bg-zinc-200" />
+            <span>veya e-posta ile</span>
+            <span className="h-px flex-1 bg-zinc-200" />
           </div>
 
           <form onSubmit={submit} className="space-y-3">
@@ -102,7 +179,7 @@ export default function LoginPage() {
               required
             />
             {error && <p className="text-sm text-red-600">{error}</p>}
-            <Button type="submit" className="w-full" disabled={busy}>
+            <Button type="submit" className="w-full" disabled={busy || githubBusy}>
               {busy ? "Bekleyin..." : mode === "login" ? "Giriş yap" : "Kayıt ol"}
             </Button>
           </form>
@@ -125,7 +202,7 @@ export default function LoginPage() {
                 <button
                   key={p.email}
                   type="button"
-                  disabled={busy}
+                  disabled={busy || githubBusy}
                   onClick={() => submit(undefined, { email: p.email, password: DEMO_PASSWORD })}
                   className="flex w-full items-center justify-between rounded-lg border border-zinc-200 px-3 py-2 text-left text-sm hover:border-lime-500 hover:bg-lime-50"
                 >
