@@ -354,7 +354,7 @@ export function TaskDrawer({
               onSave={(description) => update({ description })}
             />
 
-            <AgentPanel task={task} onChange={reload} />
+            <AgentPanel task={task} onChange={reload} onOpenTask={onOpen} />
 
             <Subtasks task={task} onOpen={onOpen} onChange={reload} />
 

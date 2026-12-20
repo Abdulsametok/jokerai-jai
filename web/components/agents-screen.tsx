@@ -214,6 +214,8 @@ export function AgentsScreen() {
         <MetricCard label="Çevrimdışı / Bekleyen" value={offlineCount} hint="Heartbeat bekleniyor" accent={offlineCount > 0 ? "amber" : undefined} />
       </div>
 
+      <UniversalWorkerGuide />
+
       {banner && (
         <div
           className={cx(
@@ -942,8 +944,8 @@ function TokenRevealModal({
 }) {
   const [copied, setCopied] = useState<string | null>(null);
 
-  const workerCmdUnix = `JOKERAI_API_URL="${API_URL}" JOKERAI_AGENT_TOKEN="${token}" node scripts/agent_worker.js`;
-  const workerCmdPs = `$env:JOKERAI_API_URL="${API_URL}"; $env:JOKERAI_AGENT_TOKEN="${token}"; node scripts/agent_worker.js`;
+  const workerCmdPs = `$env:JOKERAI_API_URL="${API_URL}"; $env:JOKERAI_AGENT_TOKEN="${token}"; $env:JOKERAI_AGENT_RUNNER="claude"; node scripts/agent_worker.js`;
+  const workerCmdUnix = `JOKERAI_API_URL="${API_URL}" JOKERAI_AGENT_TOKEN="${token}" JOKERAI_AGENT_RUNNER="claude" node scripts/agent_worker.js`;
   const curlCmd = `curl -X POST "${API_URL}/api/external_agents/heartbeat" -H "Authorization: Bearer ${token}"`;
 
   async function copy(label: string, text: string) {
@@ -1011,6 +1013,59 @@ function TokenRevealModal({
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+function UniversalWorkerGuide() {
+  const [open, setOpen] = useState(false);
+  const [copied, setCopied] = useState<string | null>(null);
+
+  const psCmd = `$env:JOKERAI_API_URL="${API_URL}"; $env:JOKERAI_AGENT_TOKEN="<TOKEN>"; $env:JOKERAI_AGENT_RUNNER="claude"; node scripts/agent_worker.js`;
+  const bashCmd = `JOKERAI_API_URL="${API_URL}" JOKERAI_AGENT_TOKEN="<TOKEN>" JOKERAI_AGENT_RUNNER="claude" node scripts/agent_worker.js`;
+
+  async function copy(label: string, text: string) {
+    await navigator.clipboard.writeText(text).catch(() => undefined);
+    setCopied(label);
+    setTimeout(() => setCopied(null), 1800);
+  }
+
+  return (
+    <div className="rounded-xl border border-zinc-200 bg-white p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <Terminal size={16} className="text-zinc-700" />
+          <div>
+            <h2 className="text-sm font-semibold text-zinc-900">
+              LLM Planlayıcı (Gemini) → Onay Kapısı (HITL) → Gerçek Kod Yazan Agent (Claude Code CLI)
+            </h2>
+            <p className="text-xs text-zinc-500">
+              Dahili LLM plan ve raporu hazırlar; sen &ldquo;Onayla ve Claude Code&apos;a Gönder&rdquo; dediğinde lokal worker otomatik{" "}
+              <code className="rounded bg-zinc-100 px-1 py-0.5 text-[11px]">./jokerai-workspace/&lt;görev&gt;</code> klasöründe kodu yazar.
+            </p>
+          </div>
+        </div>
+        <Button size="sm" variant="secondary" onClick={() => setOpen((v) => !v)}>
+          <Terminal size={13} /> {open ? "Komutları Gizle" : "Evrensel Worker Komutunu Göster"}
+        </Button>
+      </div>
+
+      {open && (
+        <div className="mt-4 space-y-3 border-t border-zinc-100 pt-3 text-xs">
+          <CopyBlock
+            label="Windows PowerShell (Herkes için standart — dosya yolu gerektirmez)"
+            code={psCmd}
+            copied={copied === "ps"}
+            onCopy={() => copy("ps", psCmd)}
+          />
+          <CopyBlock
+            label="macOS / Linux / Git Bash"
+            code={bashCmd}
+            copied={copied === "bash"}
+            onCopy={() => copy("bash", bashCmd)}
+          />
+        </div>
+      )}
     </div>
   );
 }

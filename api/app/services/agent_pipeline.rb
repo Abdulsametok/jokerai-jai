@@ -5,6 +5,8 @@
 #                        +-> needs_human (honest handoff: missing context or authority limit)
 # Completing any task hands the next step a "usable pass" (NextStepJob).
 module AgentPipeline
+  class DispatchError < StandardError; end
+
   module_function
 
   def enqueue_execution(task, revision_of: nil)
@@ -196,7 +198,7 @@ module AgentPipeline
     end
   end
 
-  def approve!(artifact, user)
+  def approve!(artifact, user, trigger_next_steps: true)
     task = artifact.task
     Task.transaction do
       artifact.update!(status: "approved", reviewed_by: user, reviewed_at: Time.current)
@@ -204,9 +206,95 @@ module AgentPipeline
       Activity.log!(project: task.project, task: task, actor: user, action: "artifact_approved", data: { version: artifact.version })
       unless task.completed?
         task.complete!
-        TaskEvents.completed(task, user)
+        TaskEvents.completed(task, user) if trigger_next_steps
       end
     end
+  end
+
+  # HITL Approval Gate: approves the planner/report artifact and explicitly
+  # dispatches implementation to an external coding agent (e.g. Claude Code CLI)
+  # via the pull-queue (`queued_for_agent`).
+  def approve_and_dispatch!(artifact, user, external_agent: nil)
+    target_agent = resolve_dispatch_external_agent!(external_agent)
+    source_task = artifact.task
+    project = source_task.project
+
+    # Approve the plan/report artifact without auto-firing other next steps twice.
+    approve!(artifact, user, trigger_next_steps: false)
+
+    # Reuse an existing open dependent agent/external task if present; otherwise create one.
+    target_task = source_task.dependents.open.where(parent_id: nil)
+      .find { |t| t.assigned_agent&.external_worker? || t.agent_executable? }
+
+    if target_task.nil?
+      todo = project.section_of_kind("todo") || project.sections.first
+      target_task = project.tasks.create!(
+        section: todo,
+        depends_on: source_task,
+        creator: user,
+        assignee: user,
+        assigned_agent: target_agent,
+        title: "Plana göre kodlama: #{source_task.title}".first(190),
+        description: "Onaylı '#{artifact.title}' planı/raporu doğrultusunda #{target_agent.name} tarafından kodlanıp doğrulanacak.",
+        priority: source_task.priority,
+        agent_executable: true,
+        agent_kind: "integration"
+      )
+      Activity.log!(
+        project: project,
+        task: target_task,
+        actor: user,
+        action: "task_created",
+        data: { title: target_task.title, dispatched_from_task_id: source_task.id, external_agent: target_agent.name }
+      )
+    else
+      target_task.update!(assigned_agent: target_agent, agent_executable: true)
+    end
+
+    # Security Gate 1 before placing into external pull-queue.
+    comments = target_task.comments.to_a
+    dependency_artifacts = TaskExecutor.collect_dependency_artifacts(target_task)
+    guard = Security::InputGuard.scan(
+      task: target_task,
+      comments: comments,
+      dependency_artifacts: dependency_artifacts
+    )
+    if guard.blocked?
+      record_blocked_execution!(target_task, guard)
+      raise DispatchError, "Güvenlik Kalkanı nedeniyle harici ajana gönderim engellendi: #{guard.reason}"
+    end
+
+    decision = HybridExecutionRouter::Decision.new(
+      mode: "external_worker",
+      reason: "İnsan onay kapısından (HITL) geçirilerek #{user.name} tarafından '#{target_agent.name}' (#{target_agent.slug}) harici kodlama ajanının kuyruğuna gönderildi.",
+      confidence: 1.0,
+      selected_agent: target_agent,
+      matched_specialties: Array(target_agent.specialties),
+      fallback_candidates: []
+    )
+    enqueue_for_external_worker!(target_task, decision: decision)
+
+    [ target_task, target_agent ]
+  end
+
+  def resolve_dispatch_external_agent!(explicit_agent)
+    if explicit_agent
+      raise DispatchError, "Seçilen ajan harici worker değil" unless explicit_agent.external_worker?
+      raise DispatchError, "Seçilen harici ajan devre dışı bırakılmış" if explicit_agent.disabled?
+
+      return explicit_agent
+    end
+
+    pool = Agent.external_workers.where.not(status: "disabled").order(:priority_order, :id).to_a
+    preferred =
+      pool.find { |a| a.slug == "claude-code-agent" && a.available_for_external_dispatch? } ||
+      pool.find(&:available_for_external_dispatch?) ||
+      pool.find { |a| a.slug == "claude-code-agent" } ||
+      pool.first
+
+    raise DispatchError, "Kayıtlı harici kodlama ajanı bulunamadı. Önce 'Ajanlarım' sayfasından Claude Code / Cursor ajanı ekleyin." unless preferred
+
+    preferred
   end
 
   def reject!(artifact, user, feedback)
@@ -224,6 +312,18 @@ module AgentPipeline
   # next steps get a ready starting brief and a notification.
   def prepare_next_steps!(task)
     task.dependents.open.where(parent_id: nil).find_each do |next_task|
+      # HITL gate: external coding agents wait for explicit human dispatch approval.
+      if next_task.assigned_agent&.external_worker?
+        Activity.log!(project: next_task.project, task: next_task, action: "next_step_prepared",
+          data: { from: task.title, awaiting_hitl_dispatch: true })
+        notify_managers(
+          next_task,
+          kind: "next_step",
+          message: "'#{task.title}' onaylandı. '#{next_task.title}' görevi harici ajana (#{next_task.assigned_agent.name}) gönderim onayı bekliyor."
+        )
+        next
+      end
+
       if next_task.agent_executable
         next unless %w[idle failed].include?(next_task.agent_state)
 

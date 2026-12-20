@@ -17,6 +17,11 @@ module Llm
       end
     end
 
+    class JsonParseError < HttpError; end
+
+    DEFAULT_MAX_OUTPUT_TOKENS = 4096
+    MAX_JSON_RETRIES = 1
+
     attr_reader :agent
 
     class << self
@@ -113,62 +118,104 @@ module Llm
 
     def complete_gemini(system:, user:, schema:, schema_name:, open_timeout:, read_timeout:)
       schema_instruction = build_schema_instruction(schema, schema_name)
-      payload = {
-        systemInstruction: {
-          parts: [ { text: "#{system}\n\n#{schema_instruction}" } ]
-        },
-        contents: [
-          { role: "user", parts: [ { text: user } ] }
-        ],
-        generationConfig: {
-          temperature: 0.3,
-          responseMimeType: "application/json"
+      attempts = 0
+      total_in = 0
+      total_out = 0
+      retry_hint = nil
+
+      loop do
+        attempts += 1
+        user_text =
+          if retry_hint
+            "#{user}\n\n[DÜZELTME UYARISI]: #{retry_hint}"
+          else
+            user
+          end
+
+        payload = {
+          systemInstruction: {
+            parts: [ { text: "#{system}\n\n#{schema_instruction}" } ]
+          },
+          contents: [
+            { role: "user", parts: [ { text: user_text } ] }
+          ],
+          generationConfig: {
+            temperature: attempts == 1 ? 0.2 : 0.0,
+            maxOutputTokens: DEFAULT_MAX_OUTPUT_TOKENS,
+            responseMimeType: "application/json"
+          }
         }
-      }
 
-      body = perform_json_post(resolved_uri, gemini_headers, payload, open_timeout: open_timeout, read_timeout: read_timeout)
-      raw_text = extract_gemini_text(body)
-      parsed = extract_json!(raw_text, schema)
+        body = perform_json_post(resolved_uri, gemini_headers, payload, open_timeout: open_timeout, read_timeout: read_timeout)
+        total_in += body.dig("usageMetadata", "promptTokenCount").to_i
+        total_out += body.dig("usageMetadata", "candidatesTokenCount").to_i
+        raw_text = extract_gemini_text(body)
 
-      Result.new(
-        data: parsed,
-        model: body["modelVersion"].presence || agent.llm_model,
-        tokens_in: body.dig("usageMetadata", "promptTokenCount").to_i,
-        tokens_out: body.dig("usageMetadata", "candidatesTokenCount").to_i
-      )
+        begin
+          parsed = extract_json!(raw_text, schema)
+          return Result.new(
+            data: parsed,
+            model: body["modelVersion"].presence || agent.llm_model,
+            tokens_in: total_in,
+            tokens_out: total_out
+          )
+        rescue JsonParseError => e
+          raise if attempts > MAX_JSON_RETRIES
+
+          retry_hint = "Önceki yanıtın geçersiz JSON üretti (#{e.message}). Lütfen markdown kod bloğu (```) kullanmadan, metin içindeki çift tırnak (\\\") ve satır sonlarını (\\n) doğru kaçışlayarak YALNIZCA geçerli tek bir JSON nesnesi döndür."
+        end
+      end
     end
 
     def complete_openai_compatible(system:, user:, schema:, schema_name:, open_timeout:, read_timeout:)
       schema_instruction = build_schema_instruction(schema, schema_name)
-      payload = {
-        model: agent.llm_model,
-        temperature: 0.3,
-        messages: [
-          { role: "system", content: provider == "openai" ? system : "#{system}\n\n#{schema_instruction}" },
-          { role: "user", content: user }
-        ]
-      }
+      attempts = 0
+      total_in = 0
+      total_out = 0
+      retry_hint = nil
 
-      if provider == "openai"
-        payload[:response_format] = {
-          type: "json_schema",
-          json_schema: { name: schema_name, strict: true, schema: schema }
+      loop do
+        attempts += 1
+        user_text = retry_hint ? "#{user}\n\n[DÜZELTME UYARISI]: #{retry_hint}" : user
+        payload = {
+          model: agent.llm_model,
+          temperature: attempts == 1 ? 0.2 : 0.0,
+          max_tokens: DEFAULT_MAX_OUTPUT_TOKENS,
+          messages: [
+            { role: "system", content: provider == "openai" ? system : "#{system}\n\n#{schema_instruction}" },
+            { role: "user", content: user_text }
+          ]
         }
+
+        if provider == "openai"
+          payload[:response_format] = {
+            type: "json_schema",
+            json_schema: { name: schema_name, strict: true, schema: schema }
+          }
+        end
+
+        body = perform_json_post(resolved_uri, openai_headers, payload, open_timeout: open_timeout, read_timeout: read_timeout)
+        refusal = body.dig("choices", 0, "message", "refusal")
+        raise HttpError.new("Model isteği reddetti: #{refusal}") if refusal.present?
+
+        total_in += body.dig("usage", "prompt_tokens").to_i
+        total_out += body.dig("usage", "completion_tokens").to_i
+        raw_text = extract_openai_or_custom_text(body)
+
+        begin
+          parsed = extract_json!(raw_text, schema)
+          return Result.new(
+            data: parsed,
+            model: body["model"].presence || agent.llm_model,
+            tokens_in: total_in,
+            tokens_out: total_out
+          )
+        rescue JsonParseError => e
+          raise if attempts > MAX_JSON_RETRIES
+
+          retry_hint = "Önceki yanıtın geçersiz JSON üretti (#{e.message}). Lütfen markdown kod bloğu kullanmadan YALNIZCA geçerli tek bir JSON nesnesi döndür."
+        end
       end
-
-      body = perform_json_post(resolved_uri, openai_headers, payload, open_timeout: open_timeout, read_timeout: read_timeout)
-      refusal = body.dig("choices", 0, "message", "refusal")
-      raise HttpError.new("Model isteği reddetti: #{refusal}") if refusal.present?
-
-      raw_text = extract_openai_or_custom_text(body)
-      parsed = extract_json!(raw_text, schema)
-
-      Result.new(
-        data: parsed,
-        model: body["model"].presence || agent.llm_model,
-        tokens_in: body.dig("usage", "prompt_tokens").to_i,
-        tokens_out: body.dig("usage", "completion_tokens").to_i
-      )
     end
 
     def gemini_headers
@@ -283,31 +330,54 @@ module Llm
 
     def build_schema_instruction(schema, schema_name)
       <<~TXT
-        Yanıtını YALNIZCA geçerli tek bir JSON nesnesi olarak döndür (markdown kod bloğu veya ekstra metin yazma).
+        Yanıtını YALNIZCA geçerli tek bir JSON nesnesi olarak döndür (markdown kod bloğu ``` veya ekstra açıklama yazma).
+        JSON string değerleri içinde satır sonlarını \\n, çift tırnakları \\" olarak doğru kaçışla.
         JSON şu şemaya uymalıdır (#{schema_name}):
         #{schema.to_json}
       TXT
     end
 
     def extract_json!(raw, schema)
-      cleaned = raw.to_s.strip
-      cleaned = cleaned.sub(/\A```(?:json)?\s*/i, "").sub(/\s*```\z/, "").strip
-      unless cleaned.start_with?("{")
-        first_brace = cleaned.index("{")
-        last_brace = cleaned.rindex("}")
-        cleaned = cleaned[first_brace..last_brace] if first_brace && last_brace && last_brace > first_brace
-      end
+      cleaned = strip_code_fences(raw)
+      parsed = parse_json_object_tolerant(cleaned)
 
-      parsed = JSON.parse(cleaned)
-      raise HttpError.new("Model yanıtı JSON nesnesi değil") unless parsed.is_a?(Hash)
+      raise JsonParseError.new("Model yanıtı JSON nesnesi değil") unless parsed.is_a?(Hash)
 
       required = Array(schema[:required] || schema["required"]).map(&:to_s)
       missing = required.reject { |key| parsed.key?(key) }
-      raise HttpError.new("Model eksik alanlar döndürdü: #{missing.join(', ')}") if missing.any?
+      raise JsonParseError.new("Model eksik alanlar döndürdü: #{missing.join(', ')}") if missing.any?
 
       parsed
     rescue JSON::ParserError => e
-      raise HttpError.new("JSON ayrıştırma hatası: #{e.message}")
+      raise JsonParseError.new("JSON ayrıştırma hatası: #{e.message}")
+    end
+
+    def strip_code_fences(raw)
+      text = raw.to_s.strip
+      if (match = text.match(/```(?:json)?\s*\r?\n(.*?)\r?\n?```/im))
+        text = match[1].strip
+      else
+        text = text.sub(/\A```(?:json)?\s*/i, "").sub(/\s*```\z/, "").strip
+      end
+
+      unless text.start_with?("{") && text.end_with?("}")
+        first_brace = text.index("{")
+        last_brace = text.rindex("}")
+        text = text[first_brace..last_brace] if first_brace && last_brace && last_brace > first_brace
+      end
+      text
+    end
+
+    def parse_json_object_tolerant(text)
+      JSON.parse(text)
+    rescue JSON::ParserError => first_err
+      # Attempt gentle recovery for trailing commas or raw control characters inside JSON strings.
+      repaired = text
+        .gsub(/,\s*([}\]])/, '\1')
+        .gsub(/[\x00-\x08\x0B\x0C\x0E-\x1F]/, "")
+      JSON.parse(repaired)
+    rescue JSON::ParserError
+      raise first_err
     end
 
     def sanitize_message(msg)

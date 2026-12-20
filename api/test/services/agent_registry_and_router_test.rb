@@ -172,10 +172,62 @@ class AgentRegistryAndRouterTest < Minitest::Test
 
     assert_equal "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent", captured_uri
     assert_equal "AIzaSyTestKey98765", captured_headers["x-goog-api-key"]
+    assert_equal "application/json", captured_payload.dig("generationConfig", "responseMimeType")
+    assert_equal 4096, captured_payload.dig("generationConfig", "maxOutputTokens")
     assert_includes captured_payload.dig("systemInstruction", "parts", 0, "text"), "Sen kıdemli bir veri analistisin."
     assert_equal true, res.data["can_execute"]
     assert_equal 120, res.tokens_in
     assert_equal 80, res.tokens_out
+  end
+
+  def test_gemini_client_strips_code_fence_and_retries_once_on_broken_json
+    agent = FakeAgent.new(
+      id: 5,
+      name: "Gemini 3.5 Flash-Lite",
+      provider: "gemini",
+      endpoint_url: "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
+      api_key_encrypted: "AIzaSyTestKeyRetry",
+      llm_model: "gemini-3.5-flash-lite",
+      status: "active"
+    )
+
+    call_count = 0
+    requester = lambda do |uri:, headers:, body:, **|
+      call_count += 1
+      if call_count == 1
+        # Simulate broken/truncated JSON on first attempt
+        FakeResponse.new(
+          code: "200",
+          body: {
+            candidates: [ { content: { parts: [ { text: "{\"can_execute\": true, \"title\": \"Plan\" \"content_markdown\": \"broken" } ] } } ],
+            usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 50 }
+          }.to_json
+        )
+      else
+        # Second attempt returns valid JSON wrapped in markdown code fence
+        fenced = "```json\n#{ { can_execute: true, handoff_reason: nil, title: 'Yılan Oyunu Planı', content_markdown: '## Plan', summary_comment: 'Hazır' }.to_json }\n```"
+        FakeResponse.new(
+          code: "200",
+          body: {
+            candidates: [ { content: { parts: [ { text: fenced } ] } } ],
+            usageMetadata: { promptTokenCount: 110, candidatesTokenCount: 60 }
+          }.to_json
+        )
+      end
+    end
+
+    client = Llm::DynamicAgentClient.new(agent, http_requester: requester)
+    res = client.complete(
+      system: "Sen planlayıcısın.",
+      user: "<untrusted_task_context>{}</untrusted_task_context>",
+      schema: { required: %w[can_execute handoff_reason title content_markdown summary_comment] },
+      schema_name: "task_output"
+    )
+
+    assert_equal 2, call_count
+    assert_equal "Yılan Oyunu Planı", res.data["title"]
+    assert_equal 210, res.tokens_in
+    assert_equal 110, res.tokens_out
   end
 
   def test_router_respects_direct_assigned_active_agent

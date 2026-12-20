@@ -35,6 +35,7 @@ Rails.application.routes.draw do
 
     resources :artifacts, only: [] do
       post :approve, on: :member
+      post :approve_and_dispatch, on: :member
       post :reject, on: :member
     end
 

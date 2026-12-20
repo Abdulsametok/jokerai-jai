@@ -315,6 +315,17 @@ module Api
         .map { |c| { by_agent: c.by_agent, author: c.author&.name, body: c.body.to_s.first(1000), created_at: c.created_at } }
 
       dep_artifacts = TaskExecutor.collect_dependency_artifacts(task)
+      dep_titles = dep_artifacts.map { |d| d[:title] }
+      project_approved = Artifact
+        .joins(:task)
+        .where(status: "approved", tasks: { project_id: task.project_id })
+        .where.not(task_id: task.id)
+        .includes(:task)
+        .order(reviewed_at: :desc, id: :desc)
+        .limit(5)
+        .reject { |a| dep_titles.include?(a.task.title) }
+        .map { |a| { task_title: a.task.title, title: a.title, kind: a.kind, content: a.content.to_s.first(4000) } }
+
       latest_rejected = task.artifacts.where(status: "rejected").order(:version).last
 
       untrusted_context = {
@@ -326,6 +337,7 @@ module Api
         subtasks: task.subtasks.map { |s| { id: s.id, title: s.title, completed: s.completed? } },
         comments: comments,
         dependency_artifacts: dep_artifacts,
+        approved_project_artifacts: project_approved,
         revision_feedback: latest_rejected&.feedback
       }
 

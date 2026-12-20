@@ -140,4 +140,50 @@ class ExternalAgentBridgeTest < ActionDispatch::IntegrationTest
     Agent.find(agent_id).update!(last_heartbeat_at: 3.minutes.ago)
     assert_equal "offline", Agent.find(agent_id).effective_status
   end
+
+  test "HITL approve_and_dispatch approves planner artifact and queues implementation task for claude-code-agent" do
+    sign_in :deniz
+    project = Project.first
+    todo = project.section_of_kind("todo")
+
+    claude_agent = Agent.create!(
+      name: "Claude Code CLI",
+      slug: "claude-code-agent",
+      agent_type: "external_worker",
+      specialties: %w[backend frontend coding],
+      status: "online",
+      last_heartbeat_at: Time.current
+    )
+
+    plan_task = project.tasks.create!(
+      section: todo,
+      title: "Yılan oyunu teknik planı",
+      description: "HTML5 Canvas yılan oyunu mimarisi.",
+      agent_executable: true,
+      agent_kind: "draft",
+      agent_state: "awaiting_review",
+      assignee: user(:deniz)
+    )
+    artifact = plan_task.artifacts.create!(
+      version: 1,
+      kind: "draft",
+      title: "Yılan Oyunu Planı",
+      content: "## Plan\n\n1. index.html ve snake.js oluştur.\n2. Klavye kontrollerini ekle.",
+      status: "pending_review"
+    )
+
+    post "/api/artifacts/#{artifact.id}/approve_and_dispatch",
+      params: { external_agent_id: claude_agent.id },
+      as: :json, headers: json_headers
+
+    assert_response :success
+    assert_equal "approved", artifact.reload.status
+    assert plan_task.reload.completed?
+
+    dispatched_id = body.dig("dispatched_task", "id")
+    dispatched = Task.find(dispatched_id)
+    assert_equal claude_agent.id, dispatched.assigned_agent_id
+    assert_equal "queued_for_agent", dispatched.external_execution_status
+    assert_equal plan_task.id, dispatched.depends_on_id
+  end
 end

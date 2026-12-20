@@ -4,6 +4,7 @@ import { useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
+  ArrowRight,
   Bot,
   Check,
   Clock,
@@ -14,11 +15,13 @@ import {
   Coins,
   Laptop,
   RotateCcw,
+  Send,
   ShieldAlert,
   Sparkles,
 } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
-import type { AgentRunSummary, Artifact, ExecutionMode, TaskDetail } from "@/lib/types";
+import { useApi } from "@/lib/hooks";
+import type { AgentRunSummary, Artifact, ExecutionMode, RegisteredAgent, Task, TaskDetail } from "@/lib/types";
 import {
   AGENT_COST_TIER_META,
   AGENT_KIND_LABEL,
@@ -37,12 +40,29 @@ export function ArtifactContent({ content }: { content: string }) {
   );
 }
 
-export function AgentPanel({ task, onChange }: { task: TaskDetail; onChange: () => void }) {
+export function AgentPanel({
+  task,
+  onChange,
+  onOpenTask,
+}: {
+  task: TaskDetail;
+  onChange: () => void;
+  onOpenTask?: (id: number) => void;
+}) {
   const [feedback, setFeedback] = useState("");
   const [rejecting, setRejecting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [dispatchedNotice, setDispatchedNotice] = useState<{
+    taskId: number;
+    taskTitle: string;
+    agentName: string;
+  } | null>(null);
+  const [selectedExternalId, setSelectedExternalId] = useState<string>("");
   const [showHistory, setShowHistory] = useState(false);
+
+  const { data: externalAgentsData } = useApi<{ agents: RegisteredAgent[] }>("/agents?agent_type=external_worker");
+  const externalAgents = (externalAgentsData?.agents ?? []).filter((a) => a.status !== "disabled");
 
   if (
     !task.agent_executable &&
@@ -83,6 +103,32 @@ export function AgentPanel({ task, onChange }: { task: TaskDetail; onChange: () 
     }
   }
 
+  async function approveAndDispatch(artifactId: number) {
+    setBusy(true);
+    setActionError(null);
+    try {
+      const targetId = selectedExternalId ? Number(selectedExternalId) : externalAgents[0]?.id;
+      const res = await api<{
+        task: TaskDetail;
+        dispatched_task: Task;
+        external_agent: { name: string };
+      }>(`/artifacts/${artifactId}/approve_and_dispatch`, {
+        method: "POST",
+        body: targetId ? { external_agent_id: targetId } : {},
+      });
+      setDispatchedNotice({
+        taskId: res.dispatched_task.id,
+        taskTitle: res.dispatched_task.title,
+        agentName: res.external_agent.name,
+      });
+      onChange();
+    } catch (e) {
+      setActionError(e instanceof ApiError ? e.message : "Harici ajana gönderilemedi.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <section className="overflow-hidden rounded-xl border border-zinc-900/10 bg-zinc-50">
       <div className="flex items-center gap-2 bg-zinc-900 px-4 py-2.5 text-sm text-white">
@@ -105,6 +151,23 @@ export function AgentPanel({ task, onChange }: { task: TaskDetail; onChange: () 
       <div className="space-y-3 p-4">
         {actionError && (
           <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">{actionError}</div>
+        )}
+
+        {dispatchedNotice && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
+            <span>
+              Plan/rapor onaylandı ve <strong>{dispatchedNotice.agentName}</strong> kuyruğuna gönderildi (#{dispatchedNotice.taskId}).
+            </span>
+            {onOpenTask && (
+              <button
+                type="button"
+                onClick={() => onOpenTask(dispatchedNotice.taskId)}
+                className="inline-flex items-center gap-1 font-semibold text-emerald-800 underline hover:text-emerald-950"
+              >
+                Kodlama görevini aç <ArrowRight size={12} />
+              </button>
+            )}
+          </div>
         )}
 
         {isExternalFlow && extStatus !== "unassigned" && (
@@ -266,13 +329,46 @@ export function AgentPanel({ task, onChange }: { task: TaskDetail; onChange: () 
                     </div>
                   </>
                 ) : (
-                  <div className="flex justify-end gap-2">
-                    <Button size="sm" variant="secondary" onClick={() => setRejecting(true)}>
-                      Geri bildirimle reddet
-                    </Button>
-                    <Button size="sm" variant="agent" disabled={busy} onClick={() => call(`/artifacts/${latest.id}/approve`)}>
-                      <Check size={14} /> Onayla ve tamamla
-                    </Button>
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                      <Button size="sm" variant="secondary" onClick={() => setRejecting(true)}>
+                        Geri bildirimle reddet
+                      </Button>
+                      <Button size="sm" variant="agent" disabled={busy} onClick={() => call(`/artifacts/${latest.id}/approve`)}>
+                        <Check size={14} /> Onayla ve tamamla
+                      </Button>
+                    </div>
+                    {!isExternalFlow && externalAgents.length > 0 && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-indigo-200 bg-indigo-50/70 px-2.5 py-2 text-xs">
+                        <div className="flex items-center gap-1.5 text-indigo-900">
+                          <Laptop size={13} className="shrink-0 text-indigo-600" />
+                          <span>Onay Kapısı (HITL):</span>
+                          {externalAgents.length > 1 ? (
+                            <select
+                              className="select h-7 text-xs"
+                              value={selectedExternalId || String(externalAgents[0].id)}
+                              onChange={(e) => setSelectedExternalId(e.target.value)}
+                            >
+                              {externalAgents.map((a) => (
+                                <option key={a.id} value={a.id}>
+                                  {a.name} ({a.status === "online" ? "Çevrimiçi" : a.status === "busy" ? "Çalışıyor" : "Çevrimdışı"})
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <strong className="font-semibold">{externalAgents[0].name}</strong>
+                          )}
+                        </div>
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          disabled={busy}
+                          onClick={() => approveAndDispatch(latest.id)}
+                        >
+                          <Send size={13} /> Onayla ve Claude Code&apos;a Gönder
+                        </Button>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
