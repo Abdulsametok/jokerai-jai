@@ -16,7 +16,11 @@ module ApiJson
   end
 
   def me(user)
-    user(user).merge(unread_notifications: user.notifications.unread.count)
+    user(user).merge(
+      unread_notifications: user.notifications.unread.count,
+      github_connected: user.github_connected?,
+      github_username: user.github_username
+    )
   end
 
   def project_summary(project, viewer)
@@ -31,6 +35,10 @@ module ApiJson
       progress: project.progress,
       member_count: project.project_memberships.size,
       from_goal: project.goal.present?,
+      github_repo_full_name: project.github_repo_full_name,
+      github_repo_url: project.github_repo_url,
+      github_default_branch: project.github_default_branch,
+      github_workflow_installed: project.github_workflow_installed,
       updated_at: project.updated_at
     }
   end
@@ -88,6 +96,9 @@ module ApiJson
       external_execution_status: task.external_execution_status,
       agent_result_summary: task.agent_result_summary,
       agent_artifacts: Array(task.agent_artifacts),
+      github_workflow_run_url: task.github_workflow_run_url,
+      github_pr_url: task.github_pr_url,
+      github_branch: task.github_branch,
       latest_artifact_status: latest&.status,
       created_at: task.created_at
     }
@@ -95,7 +106,14 @@ module ApiJson
 
   def task_detail(task, viewer)
     task(task).merge(
-      project: { id: task.project.id, name: task.project.name, color: task.project.color },
+      project: {
+        id: task.project.id,
+        name: task.project.name,
+        color: task.project.color,
+        github_repo_full_name: task.project.github_repo_full_name,
+        github_repo_url: task.project.github_repo_url,
+        github_workflow_installed: task.project.github_workflow_installed
+      },
       can_review: task.project.manager?(viewer),
       parent: task.parent && { id: task.parent.id, title: task.parent.title },
       depends_on: task.depends_on && { id: task.depends_on.id, title: task.depends_on.title, completed: task.depends_on.completed? },

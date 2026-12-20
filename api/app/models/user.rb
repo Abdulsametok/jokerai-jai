@@ -2,6 +2,7 @@ class User < ApplicationRecord
   AVATAR_COLORS = %w[#65a30d #0d9488 #2563eb #7c3aed #db2777 #ea580c #ca8a04 #475569].freeze
 
   has_secure_password
+  encrypts :github_access_token_encrypted
 
   belongs_to :team, optional: true
   has_many :sessions, dependent: :destroy
@@ -21,6 +22,12 @@ class User < ApplicationRecord
 
   def initials
     name.split.map { |part| part[0] }.first(2).join.upcase
+  end
+
+  def github_connected?
+    github_access_token_encrypted.present? && github_username.present?
+  rescue ActiveRecord::Encryption::Errors::Decryption
+    false
   end
 
   private

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_20_040000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_21_010000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -186,8 +186,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_20_040000) do
     t.text "description"
     t.string "color", default: "#65a30d", null: false
     t.date "due_on"
+    t.string "github_repo_full_name"
+    t.string "github_repo_url"
+    t.string "github_default_branch", default: "main", null: false
+    t.boolean "github_workflow_installed", default: false, null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.index ["github_repo_full_name"], name: "index_projects_on_github_repo_full_name"
     t.index ["owner_id"], name: "index_projects_on_owner_id"
   end
 
@@ -388,6 +393,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_20_040000) do
     t.string "external_execution_status", default: "unassigned", null: false
     t.text "agent_result_summary"
     t.jsonb "agent_artifacts", default: [], null: false
+    t.string "github_workflow_run_url"
+    t.string "github_pr_url"
+    t.string "github_branch"
     t.index ["assigned_agent_id"], name: "index_tasks_on_assigned_agent_id"
     t.index ["external_execution_status", "assigned_agent_id"], name: "index_tasks_on_external_status_and_agent"
     t.index ["assignee_id", "completed_at"], name: "index_tasks_on_assignee_id_and_completed_at"
@@ -415,6 +423,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_20_040000) do
     t.string "title"
     t.string "skills", default: [], null: false, array: true
     t.string "avatar_color", default: "#65a30d", null: false
+    t.string "github_username"
+    t.string "github_access_token_encrypted"
+    t.datetime "github_connected_at"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.index ["email"], name: "index_users_on_email", unique: true

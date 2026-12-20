@@ -4,7 +4,7 @@ require "securerandom"
 
 class Agent < ApplicationRecord
   AGENT_TYPES = %w[external_worker internal_llm].freeze
-  PROVIDERS = %w[gemini openai groq openrouter huggingface custom_api].freeze
+  PROVIDERS = %w[anthropic gemini openai groq openrouter huggingface custom_api].freeze
   COST_TIERS = %w[free low high].freeze
   ORCHESTRATOR_ROLES = %w[primary assistant worker].freeze
   EXTERNAL_STATUSES = %w[offline online busy disabled].freeze

@@ -11,6 +11,8 @@ import {
   Cpu,
   ExternalLink,
   FileCode2,
+  GitBranch,
+  GitPullRequest,
   Hand,
   Coins,
   Laptop,
@@ -103,18 +105,22 @@ export function AgentPanel({
     }
   }
 
-  async function approveAndDispatch(artifactId: number) {
+  async function approveAndDispatch(artifactId: number, mode: "github_actions" | "external_worker" = "external_worker") {
     setBusy(true);
     setActionError(null);
     try {
       const targetId = selectedExternalId ? Number(selectedExternalId) : externalAgents[0]?.id;
+      const body =
+        mode === "github_actions"
+          ? { dispatch_mode: "github_actions" }
+          : { dispatch_mode: "external_worker", ...(targetId ? { external_agent_id: targetId } : {}) };
       const res = await api<{
         task: TaskDetail;
         dispatched_task: Task;
         external_agent: { name: string };
       }>(`/artifacts/${artifactId}/approve_and_dispatch`, {
         method: "POST",
-        body: targetId ? { external_agent_id: targetId } : {},
+        body,
       });
       setDispatchedNotice({
         taskId: res.dispatched_task.id,
@@ -201,6 +207,35 @@ export function AgentPanel({
 
         {!working && task.latest_agent_run && (
           <DecisionTransparencyCard run={task.latest_agent_run} />
+        )}
+
+        {(task.github_pr_url || task.github_workflow_run_url) && (
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs">
+            <GitBranch size={13} className="text-emerald-600" />
+            {task.github_branch && (
+              <code className="rounded bg-zinc-100 px-1.5 py-0.5 text-[11px] text-zinc-700">{task.github_branch}</code>
+            )}
+            {task.github_pr_url && (
+              <a
+                href={task.github_pr_url}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-800 hover:bg-emerald-100"
+              >
+                <GitPullRequest size={12} /> Pull Request&apos;i Aç <ExternalLink size={11} />
+              </a>
+            )}
+            {task.github_workflow_run_url && (
+              <a
+                href={task.github_workflow_run_url}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 text-indigo-700 hover:underline"
+              >
+                GitHub Actions <ExternalLink size={11} />
+              </a>
+            )}
+          </div>
         )}
 
         {!working && (task.agent_result_summary || (task.agent_artifacts && task.agent_artifacts.length > 0)) && (
@@ -338,11 +373,29 @@ export function AgentPanel({
                         <Check size={14} /> Onayla ve tamamla
                       </Button>
                     </div>
+                    {!isExternalFlow && task.project.github_repo_full_name && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50/70 px-2.5 py-2 text-xs">
+                        <div className="flex items-center gap-1.5 text-emerald-950">
+                          <GitBranch size={13} className="shrink-0 text-emerald-600" />
+                          <span>
+                            Bulut Claude Code (sıfır terminal): <strong>{task.project.github_repo_full_name}</strong>
+                          </span>
+                        </div>
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          disabled={busy}
+                          onClick={() => approveAndDispatch(latest.id, "github_actions")}
+                        >
+                          <GitPullRequest size={13} /> Onayla ve GitHub Claude Code&apos;a Gönder
+                        </Button>
+                      </div>
+                    )}
                     {!isExternalFlow && externalAgents.length > 0 && (
                       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-indigo-200 bg-indigo-50/70 px-2.5 py-2 text-xs">
                         <div className="flex items-center gap-1.5 text-indigo-900">
                           <Laptop size={13} className="shrink-0 text-indigo-600" />
-                          <span>Onay Kapısı (HITL):</span>
+                          <span>Lokal Worker (HITL):</span>
                           {externalAgents.length > 1 ? (
                             <select
                               className="select h-7 text-xs"
@@ -361,11 +414,11 @@ export function AgentPanel({
                         </div>
                         <Button
                           size="sm"
-                          variant="primary"
+                          variant="secondary"
                           disabled={busy}
-                          onClick={() => approveAndDispatch(latest.id)}
+                          onClick={() => approveAndDispatch(latest.id, "external_worker")}
                         >
-                          <Send size={13} /> Onayla ve Claude Code&apos;a Gönder
+                          <Send size={13} /> Onayla ve Lokal Claude Code&apos;a Gönder
                         </Button>
                       </div>
                     )}

@@ -8,7 +8,11 @@ export type User = {
   team: string | null;
 };
 
-export type Me = User & { unread_notifications: number };
+export type Me = User & {
+  unread_notifications: number;
+  github_connected?: boolean;
+  github_username?: string | null;
+};
 
 export type Role = "owner" | "admin" | "member";
 export type Priority = "low" | "medium" | "high" | "urgent";
@@ -41,6 +45,7 @@ export type ExternalExecutionStatus =
 export type AgentType = "external_worker" | "internal_llm";
 
 export type AgentProvider =
+  | "anthropic"
   | "gemini"
   | "openai"
   | "groq"
@@ -141,6 +146,21 @@ export type ProjectSummary = {
   progress: Progress;
   member_count: number;
   from_goal: boolean;
+  github_repo_full_name?: string | null;
+  github_repo_url?: string | null;
+  github_default_branch?: string | null;
+  github_workflow_installed?: boolean;
+  updated_at: string;
+};
+
+export type GithubRepo = {
+  id: number;
+  name: string;
+  full_name: string;
+  html_url: string;
+  description: string | null;
+  private: boolean;
+  default_branch: string;
   updated_at: string;
 };
 
@@ -172,6 +192,9 @@ export type Task = {
   external_execution_status?: ExternalExecutionStatus;
   agent_result_summary?: string | null;
   agent_artifacts?: AgentArtifactItem[];
+  github_workflow_run_url?: string | null;
+  github_pr_url?: string | null;
+  github_branch?: string | null;
   latest_artifact_status: string | null;
   created_at: string;
   project?: { id: number; name: string; color: string };
@@ -280,7 +303,14 @@ export type Artifact = {
 };
 
 export type TaskDetail = Task & {
-  project: { id: number; name: string; color: string };
+  project: {
+    id: number;
+    name: string;
+    color: string;
+    github_repo_full_name?: string | null;
+    github_repo_url?: string | null;
+    github_workflow_installed?: boolean;
+  };
   can_review: boolean;
   parent: { id: number; title: string } | null;
   depends_on: { id: number; title: string; completed: boolean } | null;

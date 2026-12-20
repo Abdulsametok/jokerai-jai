@@ -20,6 +20,9 @@ Rails.application.routes.draw do
       end
       post "breakdown/preview", to: "task_breakdowns#preview"
       post "breakdown/apply", to: "task_breakdowns#apply"
+      post "github/link", to: "github#link_project"
+      delete "github/link", to: "github#unlink_project"
+      post "github/install_workflow", to: "github#install_workflow"
     end
 
     resources :tasks, only: %i[show update destroy] do
@@ -49,6 +52,16 @@ Rails.application.routes.draw do
       get "tasks/next", to: "external_agents#next_task"
       post "tasks/:id/complete", to: "external_agents#complete_task"
       post "tasks/:id/fail", to: "external_agents#fail_task"
+    end
+
+    scope :github do
+      get "status", to: "github#status"
+      post "connect", to: "github#connect"
+      delete "disconnect", to: "github#disconnect"
+      get "repos", to: "github#repos"
+      post "repos", to: "github#create_repo"
+      get "actions/tasks/:id", to: "github_actions#show_task"
+      post "actions/tasks/:id/callback", to: "github_actions#callback"
     end
 
     get "ai/usage" => "ai_usage#show"

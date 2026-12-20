@@ -43,6 +43,8 @@ module Llm
     def ping!(open_timeout: 8, read_timeout: 15)
       if gemini_native?
         ping_gemini(open_timeout: open_timeout, read_timeout: read_timeout)
+      elsif anthropic_native?
+        ping_anthropic(open_timeout: open_timeout, read_timeout: read_timeout)
       else
         ping_openai_compatible(open_timeout: open_timeout, read_timeout: read_timeout)
       end
@@ -52,6 +54,9 @@ module Llm
     def complete(system:, user:, schema:, schema_name:, open_timeout: 10, read_timeout: 60)
       if gemini_native?
         complete_gemini(system: system, user: user, schema: schema, schema_name: schema_name,
+          open_timeout: open_timeout, read_timeout: read_timeout)
+      elsif anthropic_native?
+        complete_anthropic(system: system, user: user, schema: schema, schema_name: schema_name,
           open_timeout: open_timeout, read_timeout: read_timeout)
       else
         complete_openai_compatible(system: system, user: user, schema: schema, schema_name: schema_name,
@@ -71,6 +76,10 @@ module Llm
 
     def gemini_native?
       provider == "gemini" && !agent.endpoint_url.to_s.include?("/chat/completions")
+    end
+
+    def anthropic_native?
+      provider == "anthropic"
     end
 
     def resolved_uri
@@ -98,6 +107,19 @@ module Llm
       raise HttpError.new("Gemini boş yanıt döndürdü") if text.blank?
 
       { ok: true, content: text, model: agent.llm_model }
+    end
+
+    def ping_anthropic(open_timeout:, read_timeout:)
+      payload = {
+        model: agent.llm_model,
+        max_tokens: 16,
+        messages: [ { role: "user", content: "Ping. Reply with OK." } ]
+      }
+      body = perform_json_post(resolved_uri, anthropic_headers, payload, open_timeout: open_timeout, read_timeout: read_timeout)
+      text = extract_anthropic_text(body)
+      raise HttpError.new("Anthropic boş yanıt döndürdü") if text.blank?
+
+      { ok: true, content: text, model: body["model"].presence || agent.llm_model }
     end
 
     def ping_openai_compatible(open_timeout:, read_timeout:)
@@ -167,6 +189,45 @@ module Llm
       end
     end
 
+    def complete_anthropic(system:, user:, schema:, schema_name:, open_timeout:, read_timeout:)
+      schema_instruction = build_schema_instruction(schema, schema_name)
+      attempts = 0
+      total_in = 0
+      total_out = 0
+      retry_hint = nil
+
+      loop do
+        attempts += 1
+        user_text = retry_hint ? "#{user}\n\n[DÜZELTME UYARISI]: #{retry_hint}" : user
+        payload = {
+          model: agent.llm_model,
+          max_tokens: DEFAULT_MAX_OUTPUT_TOKENS,
+          temperature: attempts == 1 ? 0.2 : 0.0,
+          system: "#{system}\n\n#{schema_instruction}",
+          messages: [ { role: "user", content: user_text } ]
+        }
+
+        body = perform_json_post(resolved_uri, anthropic_headers, payload, open_timeout: open_timeout, read_timeout: read_timeout)
+        total_in += body.dig("usage", "input_tokens").to_i
+        total_out += body.dig("usage", "output_tokens").to_i
+        raw_text = extract_anthropic_text(body)
+
+        begin
+          parsed = extract_json!(raw_text, schema)
+          return Result.new(
+            data: parsed,
+            model: body["model"].presence || agent.llm_model,
+            tokens_in: total_in,
+            tokens_out: total_out
+          )
+        rescue JsonParseError => e
+          raise if attempts > MAX_JSON_RETRIES
+
+          retry_hint = "Önceki yanıtın geçersiz JSON üretti (#{e.message}). Lütfen markdown kod bloğu kullanmadan YALNIZCA geçerli tek bir JSON nesnesi döndür."
+        end
+      end
+    end
+
     def complete_openai_compatible(system:, user:, schema:, schema_name:, open_timeout:, read_timeout:)
       schema_instruction = build_schema_instruction(schema, schema_name)
       attempts = 0
@@ -221,6 +282,16 @@ module Llm
     def gemini_headers
       headers = { "Content-Type" => "application/json", "Accept" => "application/json" }
       headers["x-goog-api-key"] = api_key if api_key.present?
+      headers
+    end
+
+    def anthropic_headers
+      headers = {
+        "Content-Type" => "application/json",
+        "Accept" => "application/json",
+        "anthropic-version" => "2023-06-01"
+      }
+      headers["x-api-key"] = api_key if api_key.present?
       headers
     end
 
@@ -304,6 +375,13 @@ module Llm
       return "" unless parts.is_a?(Array)
 
       parts.map { |p| p.is_a?(Hash) ? p["text"].to_s : "" }.join("\n").strip
+    end
+
+    def extract_anthropic_text(body)
+      content = body["content"]
+      return "" unless content.is_a?(Array)
+
+      content.select { |b| b.is_a?(Hash) && b["type"] == "text" }.map { |b| b["text"].to_s }.join("\n").strip
     end
 
     def extract_openai_or_custom_text(body)

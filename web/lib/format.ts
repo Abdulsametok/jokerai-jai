@@ -130,6 +130,7 @@ export const EXECUTION_MODE_META: Record<
 };
 
 export const AGENT_PROVIDER_LABEL: Record<AgentProvider, string> = {
+  anthropic: "Anthropic Claude",
   gemini: "Google Gemini",
   openai: "OpenAI",
   groq: "Groq",
@@ -142,6 +143,11 @@ export const AGENT_PROVIDER_DEFAULTS: Record<
   AgentProvider,
   { endpoint_url: string; llm_model: string; cost_tier: AgentCostTier }
 > = {
+  anthropic: {
+    endpoint_url: "https://api.anthropic.com/v1/messages",
+    llm_model: "claude-sonnet-4-5",
+    cost_tier: "high",
+  },
   gemini: {
     endpoint_url: "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent",
     llm_model: "gemini-2.0-flash",

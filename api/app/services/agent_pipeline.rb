@@ -277,6 +277,54 @@ module AgentPipeline
     [ target_task, target_agent ]
   end
 
+  # HITL Cloud Approval Gate: approves the planner/report artifact and triggers
+  # GitHub Actions (Claude Code Action) directly on the project's linked GitHub repo.
+  def approve_and_dispatch_github!(artifact, user, api_base_url: nil)
+    source_task = artifact.task
+    project = source_task.project
+    raise DispatchError, "Bu projeye bağlı GitHub reposu yok. Önce proje başlığından GitHub reposu bağlayın." if project.github_repo_full_name.blank?
+
+    approve!(artifact, user, trigger_next_steps: false)
+
+    target_task = source_task.dependents.open.where(parent_id: nil)
+      .find { |t| t.agent_executable? || t.assigned_agent&.external_worker? }
+
+    if target_task.nil?
+      todo = project.section_of_kind("todo") || project.sections.first
+      target_task = project.tasks.create!(
+        section: todo,
+        depends_on: source_task,
+        creator: user,
+        assignee: user,
+        title: "GitHub Claude Code Uygulaması: #{source_task.title}".first(190),
+        description: "Onaylı '#{artifact.title}' planı/raporu temel alınarak #{project.github_repo_full_name} reposunda GitHub Actions Claude Code tarafından uygulanıp PR açılacak.",
+        priority: source_task.priority,
+        agent_executable: true,
+        agent_kind: "integration"
+      )
+    end
+
+    comments = target_task.comments.to_a
+    dependency_artifacts = TaskExecutor.collect_dependency_artifacts(target_task)
+    guard = Security::InputGuard.scan(
+      task: target_task,
+      comments: comments,
+      dependency_artifacts: dependency_artifacts
+    )
+    if guard.blocked?
+      record_blocked_execution!(target_task, guard)
+      raise DispatchError, "Güvenlik Kalkanı nedeniyle GitHub Actions tetiklemesi engellendi: #{guard.reason}"
+    end
+
+    dispatch_info = Github::ActionsDispatcher.new(
+      task: target_task,
+      user: user,
+      api_base_url: api_base_url
+    ).dispatch!
+
+    [ target_task, dispatch_info ]
+  end
+
   def resolve_dispatch_external_agent!(explicit_agent)
     if explicit_agent
       raise DispatchError, "Seçilen ajan harici worker değil" unless explicit_agent.external_worker?
