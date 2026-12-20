@@ -237,4 +237,44 @@ class AgentsRegistryTest < ActionDispatch::IntegrationTest
     handoff_run = task3.agent_runs.order(:id).last
     assert_equal "human_handoff", handoff_run.execution_mode
   end
+
+  test "system default gemini agent cannot be deleted and user agent can be promoted to primary" do
+    sign_in :deniz
+
+    gemini = Agent.ensure_system_default!
+    assert_equal true, gemini.is_system_default?
+    assert_equal "primary", gemini.orchestrator_role
+    assert_equal 1, gemini.priority_order
+
+    # Model-level protection
+    refute gemini.destroy
+    assert_includes gemini.errors.full_messages.join(" "), "silinemez"
+
+    # Controller-level 422 protection
+    delete "/api/agents/#{gemini.id}", headers: json_headers
+    assert_response :unprocessable_entity
+    assert Agent.exists?(gemini.id)
+
+    # Promote user's OpenAI agent to primary -> demotes Gemini to assistant with priority_order + 1
+    openai = Agent.create!(
+      name: "OpenAI Orchestrator",
+      agent_type: "internal_llm",
+      provider: "openai",
+      endpoint_url: "https://api.openai.com/v1/chat/completions",
+      api_key_encrypted: "sk-user-openai-9999",
+      llm_model: "gpt-4.1",
+      cost_tier: "high",
+      orchestrator_role: "worker",
+      priority_order: 100,
+      status: "active"
+    )
+
+    post "/api/agents/#{openai.id}/promote_primary", headers: json_headers
+    assert_response :success
+    assert_equal "primary", openai.reload.orchestrator_role
+    assert_equal 1, openai.priority_order
+    assert_equal "assistant", gemini.reload.orchestrator_role
+    assert_equal 2, gemini.priority_order
+    assert_equal [ openai.id, gemini.id ], body["agents"].map { |a| a["id"] }
+  end
 end

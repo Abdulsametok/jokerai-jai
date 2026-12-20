@@ -151,7 +151,7 @@ class HybridExecutionRouter
       return nil unless defined?(Agent) && Agent.respond_to?(:table_exists?) && Agent.table_exists?
       return nil unless Agent.exists?
 
-      Agent.all.to_a
+      Agent.order(priority_order: :asc, id: :asc).to_a
     rescue StandardError
       nil
     end
@@ -194,12 +194,12 @@ class HybridExecutionRouter
 
       # 1) Directly assigned active internal LLM agent
       if assigned && !external_worker?(assigned) && read_field(assigned, :status).to_s == "active"
-        active_internals = internal_pool.select { |a| read_field(a, :status).to_s == "active" }
+        active_internals = sort_by_priority(internal_pool.select { |a| read_field(a, :status).to_s == "active" })
         matched_specs = matching_specialties(assigned, text: combined_text, agent_kind: agent_kind)
         tier = read_field(assigned, :cost_tier).to_s.presence || "free"
         mode = (is_complex || tier == "high") ? "deep_generative" : "light_generative"
         spec_note = matched_specs.any? ? " · eşleşen uzmanlık: #{matched_specs.join(', ')}" : ""
-        fallbacks = free_fallback_candidates(active_internals, exclude: assigned, text: combined_text, agent_kind: agent_kind)
+        fallbacks = ordered_fallback_candidates(active_internals, exclude: assigned)
 
         return Decision.new(
           mode: mode,
@@ -245,8 +245,8 @@ class HybridExecutionRouter
         end
       end
 
-      # 3) Active internal LLM agent pool
-      active_agents = internal_pool.select { |a| read_field(a, :status).to_s == "active" }
+      # 3) Active internal LLM agent pool (ordered by priority_order)
+      active_agents = sort_by_priority(internal_pool.select { |a| read_field(a, :status).to_s == "active" })
 
       inactive_assigned_note =
         if assigned
@@ -275,12 +275,40 @@ class HybridExecutionRouter
           matched: matched,
           wildcard: (specs & WILDCARD_SPECIALTIES).any?,
           cost_tier: read_field(agent, :cost_tier).to_s.presence || "free",
+          orchestrator_role: read_field(agent, :orchestrator_role).to_s.presence || "worker",
+          priority_order: read_field(agent, :priority_order)&.to_i || 100,
           latency: read_field(agent, :avg_latency_ms)&.to_i || 999_999,
           id: read_field(agent, :id).to_i
         }
       end
 
       if is_complex
+        # Complex/revision tasks: prefer active `primary` orchestrator first (by priority_order).
+        primary_entry = scored.find { |s| s[:orchestrator_role] == "primary" }
+        if primary_entry
+          agent = primary_entry[:agent]
+          fallbacks = ordered_fallback_candidates(active_agents, exclude: agent)
+          trigger_text =
+            if is_revision
+              "Önceki sürüm reddedildiği için revizyon görevi"
+            elsif dep_count >= 2
+              "#{dep_count} bağımlı çıktıyı sentezleyen karmaşık görev"
+            else
+              "Yüksek karmaşıklıklı görev"
+            end
+          spec_note = primary_entry[:matched].any? ? " · eşleşen uzmanlık: #{primary_entry[:matched].join(', ')}" : ""
+
+          return Decision.new(
+            mode: "deep_generative",
+            reason: "#{trigger_text} için Ana Orchestrator (primary) '#{read_field(agent, :name)}' (#{read_field(agent, :provider)}/#{read_field(agent, :llm_model)}, maliyet: #{primary_entry[:cost_tier]}#{spec_note}) seçildi.#{inactive_assigned_note}",
+            confidence: 0.95,
+            matched_template: nil,
+            selected_agent: agent,
+            matched_specialties: primary_entry[:matched],
+            fallback_candidates: fallbacks
+          )
+        end
+
         expert_candidates = scored.select { |s| s[:matched].any? || s[:wildcard] }
         if expert_candidates.empty?
           context_label = is_revision ? "revizyon" : "karmaşık"
@@ -299,6 +327,7 @@ class HybridExecutionRouter
           [
             s[:matched].any? ? 0 : 1,
             -s[:matched].size,
+            s[:priority_order],
             COST_RANK_COMPLEX.fetch(s[:cost_tier], 1),
             s[:latency],
             s[:id]
@@ -306,7 +335,7 @@ class HybridExecutionRouter
         end
 
         agent = chosen[:agent]
-        fallbacks = free_fallback_candidates(active_agents, exclude: agent, text: combined_text, agent_kind: agent_kind)
+        fallbacks = ordered_fallback_candidates(active_agents, exclude: agent)
         trigger_text =
           if is_revision
             "Önceki sürüm reddedildiği için revizyon görevi"
@@ -328,26 +357,41 @@ class HybridExecutionRouter
         )
       end
 
-      free_candidates = scored.select { |s| s[:cost_tier] == "free" }
-      candidates_to_rank = free_candidates.any? ? free_candidates : scored
-      chosen = candidates_to_rank.min_by do |s|
-        [
-          COST_RANK_SIMPLE.fetch(s[:cost_tier], 2),
-          -s[:matched].size,
-          s[:latency],
-          s[:id]
-        ]
-      end
+      # Simple/summary tasks: prefer active `cost_tier == 'free'` assistant first, then any active free agent, then priority_order.
+      free_assistant = scored.find { |s| s[:orchestrator_role] == "assistant" && s[:cost_tier] == "free" }
+      chosen =
+        if free_assistant
+          free_assistant
+        else
+          free_candidates = scored.select { |s| s[:cost_tier] == "free" }
+          candidates_to_rank = free_candidates.any? ? free_candidates : scored
+          candidates_to_rank.min_by do |s|
+            [
+              COST_RANK_SIMPLE.fetch(s[:cost_tier], 2),
+              s[:priority_order],
+              -s[:matched].size,
+              s[:latency],
+              s[:id]
+            ]
+          end
+        end
 
       agent = chosen[:agent]
       mode = chosen[:cost_tier] == "high" ? "deep_generative" : "light_generative"
-      fallbacks = free_fallback_candidates(active_agents, exclude: agent, text: combined_text, agent_kind: agent_kind)
+      fallbacks = ordered_fallback_candidates(active_agents, exclude: agent)
       spec_note = chosen[:matched].any? ? " · eşleşen uzmanlık: #{chosen[:matched].join(', ')}" : ""
-      tier_note = chosen[:cost_tier] == "free" ? "ücretsiz (free) katman önceliğiyle" : "#{chosen[:cost_tier]} maliyet katmanıyla"
+      role_note =
+        if chosen[:orchestrator_role] == "assistant" && chosen[:cost_tier] == "free"
+          "ücretsiz yardımcı (assistant) önceliğiyle"
+        elsif chosen[:cost_tier] == "free"
+          "ücretsiz (free) katman önceliğiyle"
+        else
+          "#{chosen[:cost_tier]} maliyet katmanıyla (öncelik ##{chosen[:priority_order]})"
+        end
 
       Decision.new(
         mode: mode,
-        reason: "Basit/özet görev (bağımlı çıktı: #{dep_count}) için #{tier_note} aktif ajan '#{read_field(agent, :name)}' (#{read_field(agent, :provider)}/#{read_field(agent, :llm_model)}#{spec_note}) seçildi.#{inactive_assigned_note}",
+        reason: "Basit/özet görev (bağımlı çıktı: #{dep_count}) için #{role_note} aktif ajan '#{read_field(agent, :name)}' (#{read_field(agent, :provider)}/#{read_field(agent, :llm_model)}#{spec_note}) seçildi.#{inactive_assigned_note}",
         confidence: 0.89,
         matched_template: nil,
         selected_agent: agent,
@@ -436,18 +480,21 @@ class HybridExecutionRouter
       pool.find { |a| read_field(a, :id).to_s == assigned_id.to_s }
     end
 
-    def free_fallback_candidates(active_agents, exclude:, text:, agent_kind:)
+    def sort_by_priority(agents)
+      Array(agents).sort_by do |a|
+        [
+          read_field(a, :priority_order)&.to_i || 100,
+          read_field(a, :avg_latency_ms)&.to_i || 999_999,
+          read_field(a, :id).to_i
+        ]
+      end
+    end
+
+    def ordered_fallback_candidates(active_agents, exclude:)
       exclude_id = read_field(exclude, :id)
-      active_agents
-        .reject { |a| a.equal?(exclude) || (exclude_id.present? && read_field(a, :id) == exclude_id) }
-        .select { |a| read_field(a, :cost_tier).to_s == "free" }
-        .sort_by do |a|
-          [
-            -matching_specialties(a, text: text, agent_kind: agent_kind).size,
-            read_field(a, :avg_latency_ms)&.to_i || 999_999,
-            read_field(a, :id).to_i
-          ]
-        end
+      sort_by_priority(
+        active_agents.reject { |a| a.equal?(exclude) || (exclude_id.present? && read_field(a, :id) == exclude_id) }
+      )
     end
 
     def matching_specialties(agent, text:, agent_kind:)

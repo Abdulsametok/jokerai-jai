@@ -77,22 +77,53 @@ class GoalPlanner
       raise Security::InputGuard::InjectionDetected, guard
     end
 
-    data = Llm.call(
-      kind: "plan",
-      system: SYSTEM,
-      user: Security::InputGuard.wrap_untrusted(input),
-      schema: SCHEMA,
-      schema_name: "goal_plan",
-      user_record: @goal.user,
-      goal: @goal,
-      execution_mode: "deep_generative",
-      decision_reason: "Hedef planlaması çoklu görev, bağımlılık ve ekip ataması gerektirdiği için Yoğun Üretim (OpenAI) kullanıldı.",
-      confidence_score: 0.95
-    )
+    primary_agent = active_primary_orchestrator
+    data =
+      if primary_agent
+        fallbacks = Agent.internal_llms.active.where.not(id: primary_agent.id).order(priority_order: :asc, id: :asc).to_a
+        result, _run = Llm.call_with_dynamic_agent(
+          kind: "plan",
+          agent: primary_agent,
+          fallback_agents: fallbacks,
+          system_builder: ->(a) { a.system_prompt.present? ? "#{a.system_prompt}\n\n---\n\n#{SYSTEM}" : SYSTEM },
+          user: Security::InputGuard.wrap_untrusted(input),
+          schema: SCHEMA,
+          schema_name: "goal_plan",
+          user_record: @goal.user,
+          goal: @goal,
+          execution_mode: "deep_generative",
+          decision_reason: "Hedef planlaması için Ana Orchestrator (primary) '#{primary_agent.name}' (#{primary_agent.provider}/#{primary_agent.llm_model}) kullanıldı.",
+          confidence_score: 0.96
+        )
+        raise Llm::Error, result["handoff_reason"] if result["can_execute"] == false
+
+        result
+      else
+        Llm.call(
+          kind: "plan",
+          system: SYSTEM,
+          user: Security::InputGuard.wrap_untrusted(input),
+          schema: SCHEMA,
+          schema_name: "goal_plan",
+          user_record: @goal.user,
+          goal: @goal,
+          execution_mode: "deep_generative",
+          decision_reason: "Hedef planlaması çoklu görev, bağımlılık ve ekip ataması gerektirdiği için Yoğun Üretim (OpenAI) kullanıldı.",
+          confidence_score: 0.95
+        )
+      end
     sanitize(data)
   end
 
   private
+
+  def active_primary_orchestrator
+    return nil unless defined?(Agent) && Agent.table_exists?
+
+    Agent.internal_llms.active.where(orchestrator_role: "primary").order(priority_order: :asc, id: :asc).first
+  rescue StandardError
+    nil
+  end
 
   def team
     @team ||= User.includes(:team).order(:id).map do |u|

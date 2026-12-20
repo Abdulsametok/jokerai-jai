@@ -4,7 +4,7 @@ require "digest"
 module Api
   class AgentsController < ApplicationController
     def index
-      agents = Agent.includes(:current_task).order(created_at: :desc, id: :desc).to_a
+      agents = Agent.includes(:current_task).ordered_by_priority.to_a
       if params[:agent_type].present? && Agent::AGENT_TYPES.include?(params[:agent_type])
         agents = agents.select { |a| a.agent_type == params[:agent_type] }
       end
@@ -23,7 +23,7 @@ module Api
     end
 
     def create
-      attrs = agent_params.except(:status)
+      attrs = agent_params.except(:status, :is_system_default)
       agent_type = attrs[:agent_type].presence || "external_worker"
       initial_status = agent_type == "internal_llm" ? "pending_test" : "offline"
 
@@ -61,24 +61,58 @@ module Api
 
     def update
       agent = Agent.find(params[:id])
-      attrs = agent_params.except(:agent_type)
+      attrs = agent_params.except(:agent_type, :is_system_default)
 
       # Keep existing encrypted API key when the form leaves it blank.
       attrs = attrs.except(:api_key) if attrs.key?(:api_key) && attrs[:api_key].blank?
       attrs = attrs.except(:api_key_encrypted) if attrs.key?(:api_key_encrypted) && attrs[:api_key_encrypted].blank?
 
       if attrs.key?(:status)
-        allowed_statuses = agent.external_worker? ? %w[disabled offline] : %w[inactive pending_test]
+        allowed_statuses =
+          if agent.external_worker?
+            %w[disabled offline]
+          else
+            %w[active inactive pending_test]
+          end
         attrs = attrs.except(:status) unless allowed_statuses.include?(attrs[:status].to_s)
       end
 
-      agent.update!(attrs)
+      promote_requested = agent.internal_llm? && attrs[:orchestrator_role].to_s == "primary" && agent.orchestrator_role != "primary"
+      attrs = attrs.except(:orchestrator_role, :priority_order) if promote_requested
+
+      Agent.transaction do
+        agent.update!(attrs) if attrs.any?
+        agent.promote_to_primary! if promote_requested
+      end
+
       render json: { agent: ApiJson.agent(agent.reload) }
+    end
+
+    def promote_primary
+      agent = Agent.find(params[:id])
+      unless agent.internal_llm?
+        return render json: { error: "Yalnızca dahili LLM ajanları Ana Orchestrator yapılabilir" }, status: :unprocessable_entity
+      end
+
+      agent.promote_to_primary!
+      agents = Agent.includes(:current_task).ordered_by_priority.to_a
+      render json: {
+        agent: ApiJson.agent(agent.reload),
+        agents: agents.map { |a| ApiJson.agent(a) }
+      }
     end
 
     def destroy
       agent = Agent.find(params[:id])
-      agent.destroy!
+      if agent.is_system_default?
+        return render json: { error: "Sistem varsayılan ajanı silinemez" }, status: :unprocessable_entity
+      end
+
+      unless agent.destroy
+        return render json: { error: agent.errors.full_messages.to_sentence.presence || "Ajan silinemedi" },
+          status: :unprocessable_entity
+      end
+
       head :no_content
     end
 
@@ -119,6 +153,8 @@ module Api
         :llm_model,
         :system_prompt,
         :cost_tier,
+        :orchestrator_role,
+        :priority_order,
         :status
       ).to_h.symbolize_keys
 

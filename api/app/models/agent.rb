@@ -6,10 +6,12 @@ class Agent < ApplicationRecord
   AGENT_TYPES = %w[external_worker internal_llm].freeze
   PROVIDERS = %w[gemini openai groq openrouter huggingface custom_api].freeze
   COST_TIERS = %w[free low high].freeze
+  ORCHESTRATOR_ROLES = %w[primary assistant worker].freeze
   EXTERNAL_STATUSES = %w[offline online busy disabled].freeze
   INTERNAL_STATUSES = %w[pending_test active inactive error].freeze
   STATUSES = (EXTERNAL_STATUSES + INTERNAL_STATUSES).uniq.freeze
 
+  SYSTEM_DEFAULT_SLUG = "system-gemini-default".freeze
   HEARTBEAT_TIMEOUT = 2.minutes
   TOKEN_PREFIX = "jkr_ag_".freeze
 
@@ -24,6 +26,7 @@ class Agent < ApplicationRecord
   before_validation :normalize_fields
   before_validation :ensure_slug
   before_validation :ensure_api_token, on: :create
+  before_destroy :prevent_destroy_if_system_default
 
   validates :name, presence: true, length: { maximum: 120 }
   validates :slug, presence: true, uniqueness: true, length: { maximum: 100 },
@@ -31,6 +34,8 @@ class Agent < ApplicationRecord
   validates :agent_type, presence: true, inclusion: { in: AGENT_TYPES }
   validates :api_token_digest, presence: true, uniqueness: true
   validates :cost_tier, inclusion: { in: COST_TIERS }
+  validates :orchestrator_role, presence: true, inclusion: { in: ORCHESTRATOR_ROLES }
+  validates :priority_order, numericality: { only_integer: true, greater_than_or_equal_to: 1 }
   validates :status, inclusion: { in: STATUSES }
 
   # Push-based internal_llm fields are required only for internal_llm agents.
@@ -43,11 +48,43 @@ class Agent < ApplicationRecord
   scope :internal_llms, -> { where(agent_type: "internal_llm") }
   scope :active, -> { where(status: "active") }
   scope :free_tier, -> { where(cost_tier: "free") }
+  scope :ordered_by_priority, -> { order(priority_order: :asc, created_at: :desc, id: :desc) }
   scope :online_external, -> {
     external_workers
       .where(status: %w[online busy])
       .where("last_heartbeat_at >= ?", HEARTBEAT_TIMEOUT.ago)
   }
+
+  def self.ensure_system_default!
+    find_or_create_by!(slug: SYSTEM_DEFAULT_SLUG) do |agent|
+      agent.name = "Gemini 3.5 Flash-Lite (Sistem)"
+      agent.agent_type = "internal_llm"
+      agent.provider = "gemini"
+      agent.llm_model = "gemini-3.5-flash-lite"
+      agent.endpoint_url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent"
+      agent.cost_tier = "free"
+      agent.is_system_default = true
+      agent.orchestrator_role = "primary"
+      agent.priority_order = 1
+      agent.specialties = %w[orchestrator decision light_generative rapor]
+      agent.system_prompt = "Sen JokerAI sisteminin varsayılan yardımcı yapay zeka ajanısın."
+      agent.api_key_encrypted = ENV["GEMINI_API_KEY"].presence
+      agent.status = ENV["GEMINI_API_KEY"].present? ? "active" : "pending_test"
+    end
+  end
+
+  def promote_to_primary!
+    self.class.transaction do
+      self.class.internal_llms.where(orchestrator_role: "primary").where.not(id: id).find_each do |prev|
+        prev.update!(
+          orchestrator_role: "assistant",
+          priority_order: prev.priority_order.to_i + 1
+        )
+      end
+      update!(orchestrator_role: "primary", priority_order: 1)
+    end
+    reload
+  end
 
   def self.digest_token(raw_token)
     Digest::SHA256.hexdigest(raw_token.to_s)
@@ -149,6 +186,8 @@ class Agent < ApplicationRecord
     self.endpoint_url = endpoint_url.presence&.to_s&.strip
     self.llm_model = llm_model.presence&.to_s&.strip
     self.cost_tier = cost_tier.presence&.to_s&.strip&.downcase || "free"
+    self.orchestrator_role = orchestrator_role.presence&.to_s&.strip&.downcase || "worker"
+    self.priority_order = priority_order.present? ? priority_order.to_i : 100
 
     default_status = external_worker? ? "offline" : "pending_test"
     self.status = status.presence&.to_s&.strip&.downcase || default_status
@@ -201,6 +240,13 @@ class Agent < ApplicationRecord
     token = "#{TOKEN_PREFIX}#{SecureRandom.hex(24)}"
     @raw_api_token = token
     self.api_token_digest = self.class.digest_token(token)
+  end
+
+  def prevent_destroy_if_system_default
+    return unless is_system_default?
+
+    errors.add(:base, "Sistem varsayılan ajanı silinemez")
+    throw(:abort)
   end
 
   def valid_endpoint_url

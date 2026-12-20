@@ -4,6 +4,7 @@ import type {
   AgentStatus,
   ExecutionMode,
   ExternalExecutionStatus,
+  OrchestratorRole,
   Priority,
 } from "./types";
 
@@ -170,6 +171,24 @@ export const AGENT_PROVIDER_DEFAULTS: Record<
     endpoint_url: "https://api.example.com/v1/chat/completions",
     llm_model: "custom-model",
     cost_tier: "low",
+  },
+};
+
+export const ORCHESTRATOR_ROLE_META: Record<
+  OrchestratorRole,
+  { label: string; badgeClass: string }
+> = {
+  primary: {
+    label: "Ana Orchestrator",
+    badgeClass: "bg-purple-100 text-purple-900 border-purple-300",
+  },
+  assistant: {
+    label: "Yardımcı",
+    badgeClass: "bg-sky-100 text-sky-800 border-sky-200",
+  },
+  worker: {
+    label: "Uzman",
+    badgeClass: "bg-zinc-100 text-zinc-700 border-zinc-200",
   },
 };
 

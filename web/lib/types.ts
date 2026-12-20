@@ -49,6 +49,7 @@ export type AgentProvider =
   | "custom_api";
 
 export type AgentCostTier = "free" | "low" | "high";
+export type OrchestratorRole = "primary" | "assistant" | "worker";
 export type AgentStatus =
   | "offline"
   | "online"
@@ -77,6 +78,9 @@ export type AgentSummary = {
   provider: AgentProvider | null;
   llm_model: string | null;
   cost_tier: AgentCostTier;
+  is_system_default: boolean;
+  orchestrator_role: OrchestratorRole;
+  priority_order: number;
   specialties: string[];
   role_summary: string | null;
   status: AgentStatus;

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_20_030000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_20_040000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -69,8 +69,12 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_20_030000) do
     t.datetime "last_health_check_at"
     t.integer "avg_latency_ms"
     t.text "last_error_message"
+    t.boolean "is_system_default", default: false, null: false
+    t.string "orchestrator_role", default: "worker", null: false
+    t.integer "priority_order", default: 100, null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.index ["agent_type", "orchestrator_role", "priority_order"], name: "index_agents_on_type_role_priority"
     t.index ["agent_type"], name: "index_agents_on_agent_type"
     t.index ["api_token_digest"], name: "index_agents_on_api_token_digest", unique: true
     t.index ["current_task_id"], name: "index_agents_on_current_task_id"

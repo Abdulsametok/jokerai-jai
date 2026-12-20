@@ -40,6 +40,7 @@ Rails.application.routes.draw do
 
     resources :agents, only: %i[index create update destroy] do
       post :test, on: :member
+      post :promote_primary, on: :member
     end
 
     scope :external_agents do

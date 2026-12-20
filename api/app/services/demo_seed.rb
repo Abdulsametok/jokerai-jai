@@ -25,7 +25,9 @@ class DemoSeed
 
   def self.reset!
     ActiveRecord::Base.connection.truncate_tables(*APP_TABLES)
-    run!
+    result = run!
+    Agent.ensure_system_default!
+    result
   end
 
   def run!

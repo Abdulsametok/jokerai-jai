@@ -112,9 +112,9 @@ module Llm
           confidence_score: confidence_score, agent: agent
         )
 
-        # Fallback: try active `free` agents in priority order.
+        # Fallback: try next active internal agents in priority_order.
         last_error = primary_error
-        candidates = Array(fallback_agents).select { |a| a.status == "active" && a.cost_tier == "free" && a.id != agent.id }
+        candidates = Array(fallback_agents).select { |a| a.status == "active" && a.id != agent.id }
 
         candidates.each do |fallback_agent|
           fb_started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
@@ -123,16 +123,17 @@ module Llm
             fb_res = client_for_agent(fallback_agent).complete(
               system: fb_system, user: user, schema: schema, schema_name: schema_name
             )
-            fb_reason = "#{decision_reason} (Birincil ajan '#{agent.name}' hata verdiği için aktif ücretsiz yedek ajan '#{fallback_agent.name}' devreye alındı.)"
+            fb_mode = fallback_agent.cost_tier == "high" ? "deep_generative" : "light_generative"
+            fb_reason = "#{decision_reason} (Birincil ajan '#{agent.name}' hata verdiği için sıradaki aktif ajan '#{fallback_agent.name}' yedeğine geçildi.)"
             fb_run = record(
               kind, fb_started, fb_res.model, fb_res.tokens_in, fb_res.tokens_out, user_record, goal, task,
-              execution_mode: "light_generative", decision_reason: fb_reason, confidence_score: confidence_score,
+              execution_mode: fb_mode, decision_reason: fb_reason, confidence_score: confidence_score,
               agent: fallback_agent
             )
             return [ fb_res.data, fb_run ]
           rescue StandardError => fb_error
             last_error = fb_error
-            Rails.logger.warn("[Llm] Fallback free agent '#{fallback_agent.name}' (##{fallback_agent.id}) failed: #{fb_error.class}: #{fb_error.message}")
+            Rails.logger.warn("[Llm] Fallback agent '#{fallback_agent.name}' (##{fallback_agent.id}) failed: #{fb_error.class}: #{fb_error.message}")
             record(
               kind, fb_started, fallback_agent.llm_model, 0, 0, user_record, goal, task,
               error: fb_error, execution_mode: "light_generative", decision_reason: decision_reason,
@@ -142,7 +143,7 @@ module Llm
         end
 
         # No fallback succeeded: gracefully hand off to human (needs_human).
-        handoff_reason = "Seçilen ajan '#{agent.name}' çalışma sırasında hata verdi (#{last_error.message.to_s.first(180)}) ve devreye alınabilecek aktif ücretsiz yedek ajan bulunamadığı için görev insana devredildi."
+        handoff_reason = "Seçilen ajan '#{agent.name}' çalışma sırasında hata verdi (#{last_error.message.to_s.first(180)}) ve devreye alınabilecek sıradaki aktif yedek ajan bulunamadığı için görev insana devredildi."
         handoff_run = record(
           kind, started, agent.llm_model, 0, 0, user_record, goal, task,
           execution_mode: "human_handoff", decision_reason: handoff_reason, confidence_score: 0.5,

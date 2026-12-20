@@ -46,7 +46,7 @@ class AgentRegistryAndRouterTest < Minitest::Test
   class FakeAgent
     attr_accessor :id, :name, :provider, :endpoint_url, :api_key_encrypted, :llm_model,
                   :system_prompt, :cost_tier, :specialties, :status, :last_health_check_at,
-                  :avg_latency_ms, :last_error_message
+                  :avg_latency_ms, :last_error_message, :orchestrator_role, :priority_order, :is_system_default
 
     def initialize(attrs = {})
       attrs.each { |k, v| public_send("#{k}=", v) }
@@ -264,5 +264,37 @@ class AgentRegistryAndRouterTest < Minitest::Test
 
     assert_equal "human_handoff", decision.mode
     assert_nil decision.selected_agent
+  end
+
+  def test_router_uses_primary_for_complex_and_free_assistant_for_simple_with_priority_fallback
+    openai_primary = FakeAgent.new(
+      id: 40, name: "OpenAI Pro", provider: "openai", llm_model: "gpt-4.1",
+      cost_tier: "high", orchestrator_role: "primary", priority_order: 1,
+      specialties: %w[orchestrator mimari], status: "active", avg_latency_ms: 420
+    )
+    gemini_assistant = FakeAgent.new(
+      id: 41, name: "Gemini 3.5 Flash-Lite (Sistem)", provider: "gemini", llm_model: "gemini-3.5-flash-lite",
+      cost_tier: "free", orchestrator_role: "assistant", priority_order: 2,
+      specialties: %w[orchestrator decision light_generative rapor], status: "active", avg_latency_ms: 190,
+      is_system_default: true
+    )
+
+    # Complex / revision task -> primary orchestrator (OpenAI) with Gemini as fallback
+    complex_decision = HybridExecutionRouter.decide(
+      task: { title: "Sistem mimarisi ve risk analizi", description: "Detaylı tasarım", agent_kind: "draft" },
+      agents: [ gemini_assistant, openai_primary ]
+    )
+    assert_equal openai_primary, complex_decision.selected_agent
+    assert_equal "deep_generative", complex_decision.mode
+    assert_equal [ gemini_assistant ], complex_decision.fallback_candidates
+
+    # Simple / summary task -> free assistant (Gemini) with OpenAI as next priority fallback
+    simple_decision = HybridExecutionRouter.decide(
+      task: { title: "Kısa durum özeti", description: "Haftalık ilerleme notu", agent_kind: "content" },
+      agents: [ openai_primary, gemini_assistant ]
+    )
+    assert_equal gemini_assistant, simple_decision.selected_agent
+    assert_equal "light_generative", simple_decision.mode
+    assert_equal [ openai_primary ], simple_decision.fallback_candidates
   end
 end

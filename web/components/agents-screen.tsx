@@ -10,6 +10,7 @@ import {
   Clock,
   Copy,
   Cpu,
+  Crown,
   Eye,
   EyeOff,
   KeyRound,
@@ -19,6 +20,7 @@ import {
   Power,
   PowerOff,
   RefreshCw,
+  Shield,
   Sparkles,
   Terminal,
   Trash2,
@@ -31,6 +33,7 @@ import type {
   AgentHealthCheckResult,
   AgentProvider,
   AgentType,
+  OrchestratorRole,
   RegisteredAgent,
 } from "@/lib/types";
 import {
@@ -38,6 +41,7 @@ import {
   AGENT_PROVIDER_DEFAULTS,
   AGENT_PROVIDER_LABEL,
   AGENT_STATUS_META,
+  ORCHESTRATOR_ROLE_META,
   formatDateTime,
 } from "@/lib/format";
 import { Button, EmptyState, Spinner, cx } from "./ui";
@@ -61,6 +65,7 @@ export function AgentsScreen() {
     token: string;
   } | null>(null);
   const [testingId, setTestingId] = useState<number | null>(null);
+  const [promotingId, setPromotingId] = useState<number | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [banner, setBanner] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
 
@@ -116,6 +121,29 @@ export function AgentsScreen() {
     }
   }
 
+  async function handlePromotePrimary(agent: RegisteredAgent) {
+    setPromotingId(agent.id);
+    setBanner(null);
+    try {
+      const res = await api<{ agent: RegisteredAgent; agents: RegisteredAgent[] }>(
+        `/agents/${agent.id}/promote_primary`,
+        { method: "POST" },
+      );
+      await mutate({ agents: res.agents }, false);
+      setBanner({
+        tone: "ok",
+        text: `'${agent.name}' artık Ana Orchestrator (öncelik #1). Önceki birincil ajan Yardımcı rolüne alındı.`,
+      });
+    } catch (e) {
+      setBanner({
+        tone: "error",
+        text: e instanceof ApiError ? e.message : "Ana Orchestrator yapılamadı.",
+      });
+    } finally {
+      setPromotingId(null);
+    }
+  }
+
   async function handleToggleDisable(agent: RegisteredAgent) {
     setBusyId(agent.id);
     setBanner(null);
@@ -125,7 +153,7 @@ export function AgentsScreen() {
           ? "offline"
           : "disabled"
         : agent.status === "inactive"
-          ? "pending_test"
+          ? "active"
           : "inactive";
 
     try {
@@ -135,8 +163,8 @@ export function AgentsScreen() {
         tone: "ok",
         text:
           nextStatus === "disabled" || nextStatus === "inactive"
-            ? `'${agent.name}' devre dışı bırakıldı.`
-            : `'${agent.name}' yeniden etkinleştirildi.`,
+            ? `'${agent.name}' pasife alındı.`
+            : `'${agent.name}' aktifleştirildi.`,
       });
     } catch (e) {
       setBanner({ tone: "error", text: e instanceof ApiError ? e.message : "Güncelleme başarısız." });
@@ -272,8 +300,10 @@ export function AgentsScreen() {
               key={agent.id}
               agent={agent}
               testing={testingId === agent.id}
+              promoting={promotingId === agent.id}
               busy={busyId === agent.id}
               onTest={() => handleTest(agent)}
+              onPromotePrimary={() => handlePromotePrimary(agent)}
               onEdit={() => openEdit(agent)}
               onToggleDisable={() => handleToggleDisable(agent)}
               onDelete={() => handleDelete(agent)}
@@ -343,32 +373,58 @@ function MetricCard({
 function AgentCard({
   agent,
   testing,
+  promoting,
   busy,
   onTest,
+  onPromotePrimary,
   onEdit,
   onToggleDisable,
   onDelete,
 }: {
   agent: RegisteredAgent;
   testing: boolean;
+  promoting: boolean;
   busy: boolean;
   onTest: () => void;
+  onPromotePrimary: () => void;
   onEdit: () => void;
   onToggleDisable: () => void;
   onDelete: () => void;
 }) {
   const statusMeta = AGENT_STATUS_META[agent.status] ?? AGENT_STATUS_META.offline;
+  const roleMeta = ORCHESTRATOR_ROLE_META[agent.orchestrator_role ?? "worker"] ?? ORCHESTRATOR_ROLE_META.worker;
   const isExternal = agent.agent_type === "external_worker";
   const costMeta = AGENT_COST_TIER_META[agent.cost_tier];
   const isDisabled = agent.status === "disabled" || agent.status === "inactive";
+  const canPromote = !isExternal && agent.status === "active" && agent.orchestrator_role !== "primary";
 
   return (
-    <article className="flex flex-col justify-between rounded-xl border border-zinc-200 bg-white p-4 shadow-sm transition-colors hover:border-zinc-300">
+    <article
+      className={cx(
+        "flex flex-col justify-between rounded-xl border bg-white p-4 shadow-sm transition-colors hover:border-zinc-300",
+        agent.orchestrator_role === "primary" && !isExternal ? "border-purple-200 ring-1 ring-purple-100" : "border-zinc-200",
+      )}
+    >
       <div className="space-y-3">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
               <h2 className="truncate text-base font-semibold text-zinc-900">{agent.name}</h2>
+              {agent.is_system_default && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
+                  <Shield size={10} /> Sistem Varsayılanı
+                </span>
+              )}
+              <span
+                className={cx(
+                  "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold",
+                  roleMeta.badgeClass,
+                )}
+              >
+                {agent.orchestrator_role === "primary" && <Crown size={10} />}
+                {roleMeta.label}
+                {!isExternal && <span className="opacity-70">#{agent.priority_order}</span>}
+              </span>
               <span
                 className={cx(
                   "inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium",
@@ -483,42 +539,74 @@ function AgentCard({
       </div>
 
       <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-zinc-100 pt-3">
-        {isExternal ? (
-          <span className="text-[11px] text-zinc-400">
-            {agent.status === "online" || agent.status === "busy"
-              ? "Pull-Queue bağlantısı aktif"
-              : "2 dk heartbeat zaman aşımı"}
-          </span>
-        ) : (
-          <Button size="sm" variant="primary" disabled={testing || busy} onClick={onTest}>
-            <RefreshCw size={13} className={cx(testing && "animate-spin")} />
-            {testing ? "Test ediliyor..." : "Bağlantıyı Test Et"}
-          </Button>
-        )}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {isExternal ? (
+            <span className="text-[11px] text-zinc-400">
+              {agent.status === "online" || agent.status === "busy"
+                ? "Pull-Queue bağlantısı aktif"
+                : "2 dk heartbeat zaman aşımı"}
+            </span>
+          ) : (
+            <>
+              <Button size="sm" variant="primary" disabled={testing || promoting || busy} onClick={onTest}>
+                <RefreshCw size={13} className={cx(testing && "animate-spin")} />
+                {testing ? "Test ediliyor..." : "Bağlantıyı Test Et"}
+              </Button>
+              {canPromote && (
+                <Button size="sm" variant="agent" disabled={testing || promoting || busy} onClick={onPromotePrimary}>
+                  <Crown size={13} />
+                  {promoting ? "Atanıyor..." : "Ana Orchestrator Yap"}
+                </Button>
+              )}
+            </>
+          )}
+        </div>
 
         <div className="flex items-center gap-1">
-          <Button size="sm" variant="secondary" disabled={testing || busy} onClick={onEdit}>
+          <Button size="sm" variant="secondary" disabled={testing || promoting || busy} onClick={onEdit}>
             <Pencil size={13} /> Düzenle
           </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={testing || busy}
-            onClick={onToggleDisable}
-            title={isDisabled ? "Ajanı etkinleştir" : "Ajanı devre dışı bırak"}
-          >
-            {isDisabled ? <Power size={13} className="text-emerald-600" /> : <PowerOff size={13} />}
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={testing || busy}
-            onClick={onDelete}
-            className="text-red-600 hover:bg-red-50"
-            title="Ajanı sil"
-          >
-            <Trash2 size={13} />
-          </Button>
+          {agent.is_system_default ? (
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={testing || promoting || busy}
+              onClick={onToggleDisable}
+              title={isDisabled ? "Sistem ajanını aktifleştir" : "Sistem ajanını pasife al"}
+            >
+              {isDisabled ? (
+                <>
+                  <Power size={13} className="text-emerald-600" /> Aktifleştir
+                </>
+              ) : (
+                <>
+                  <PowerOff size={13} /> Pasife Al
+                </>
+              )}
+            </Button>
+          ) : (
+            <>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={testing || promoting || busy}
+                onClick={onToggleDisable}
+                title={isDisabled ? "Ajanı aktifleştir" : "Ajanı pasife al"}
+              >
+                {isDisabled ? <Power size={13} className="text-emerald-600" /> : <PowerOff size={13} />}
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={testing || promoting || busy}
+                onClick={onDelete}
+                className="text-red-600 hover:bg-red-50"
+                title="Ajanı sil"
+              >
+                <Trash2 size={13} />
+              </Button>
+            </>
+          )}
         </div>
       </div>
     </article>
@@ -547,6 +635,8 @@ function AgentFormModal({
   const [showKey, setShowKey] = useState(false);
   const [modelName, setModelName] = useState(agent?.llm_model ?? initialDefaults.llm_model);
   const [costTier, setCostTier] = useState<AgentCostTier>(agent?.cost_tier ?? initialDefaults.cost_tier);
+  const [orchestratorRole, setOrchestratorRole] = useState<OrchestratorRole>(agent?.orchestrator_role ?? "worker");
+  const [priorityOrder, setPriorityOrder] = useState<number>(agent?.priority_order ?? 100);
   const [specialtiesInput, setSpecialtiesInput] = useState((agent?.specialties ?? []).join(", "));
   const [systemPrompt, setSystemPrompt] = useState(agent?.system_prompt ?? "");
   const [submitting, setSubmitting] = useState(false);
@@ -587,6 +677,8 @@ function AgentFormModal({
       payload.endpoint_url = endpointUrl.trim();
       payload.llm_model = modelName.trim();
       payload.cost_tier = costTier;
+      payload.orchestrator_role = orchestratorRole;
+      payload.priority_order = Math.max(1, Number(priorityOrder) || 100);
       if (apiKey.trim()) payload.api_key = apiKey.trim();
     }
 
@@ -736,6 +828,32 @@ function AgentFormModal({
                     className="input h-9 font-mono text-xs"
                     value={modelName}
                     onChange={(e) => setModelName(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-zinc-700">Orchestrator Rolü</label>
+                  <select
+                    className="input h-9"
+                    value={orchestratorRole}
+                    onChange={(e) => setOrchestratorRole(e.target.value as OrchestratorRole)}
+                  >
+                    <option value="primary">Ana Orchestrator (primary)</option>
+                    <option value="assistant">Yardımcı (assistant)</option>
+                    <option value="worker">Uzman (worker)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-zinc-700">Öncelik Sırası</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={999}
+                    className="input h-9"
+                    value={priorityOrder}
+                    onChange={(e) => setPriorityOrder(Number(e.target.value) || 1)}
                   />
                 </div>
               </div>
