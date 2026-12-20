@@ -1,12 +1,12 @@
 require "test_helper"
 
-# Ece is only a member of the peak-season project; she must not be able to
-# see or touch anything in the last-mile project.
+# Ece is only a member of the Edge AI prototype project; she must not be able to
+# see or touch anything in the model accuracy research project.
 class AuthorizationTest < ActionDispatch::IntegrationTest
   setup do
     seed_demo
-    @own = Project.find_by!(name: "Q4 Yoğun Sezon Hazırlığı - İstanbul Aktarma Merkezi")
-    @foreign = Project.find_by!(name: "Son Mil Teslimat SLA İyileştirme")
+    @own = Project.find_by!(name: "Edge AI Sensör Prototipi v2 - Ar-Ge Fazı")
+    @foreign = Project.find_by!(name: "Anomali Tahminleme Modeli Doğruluk İyileştirme")
     @foreign_task = @foreign.tasks.first
     sign_in :ece
   end

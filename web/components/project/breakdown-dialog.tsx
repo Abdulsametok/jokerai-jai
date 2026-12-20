@@ -9,20 +9,20 @@ import { Button, Spinner, cx } from "../ui";
 
 const SAMPLES = [
   {
-    label: "Dağınık Toplantı Özeti",
-    text: `Haftalık operasyon toplantısı notları:
-- Acil: Son 2 haftadaki İzmir aktarma gecikmelerinin veri analizini çıkaralım, kök nedenleri tablo yapalım.
-- Analize göre yeni gece vardiyası uygulama planı taslağı hazırlansın.
-- Depo el terminalleri için fiziksel saha kurulumu ve ekip vardiya görüşmesi yapılmalı.
-- Yeni kesim saatlerini (17:00) anlatan kurumsal müşteri duyuru e-postası hazırlansın.
-- Canlıya geçiş öncesi standart kontrol listesi çıkarılsın.`,
+    label: "Haftalık Ar-Ge Toplantı Özeti",
+    text: `Haftalık Ar-Ge senkronizasyon toplantısı notları:
+- Acil: Son 2 haftadaki Edge AI INT8 model gecikme ve F1 benchmark verilerinin analizini çıkaralım, kök nedenleri tablo yapalım.
+- Analize göre 72 saatlik termal oda stres testi uygulama planı taslağı hazırlansın.
+- Test laboratuvarı osiloskop kalibrasyonu ve fiziksel sensör montaj kurulumu yapılmalı.
+- Yeni 2 kHz örnekleme frekansını anlatan pilot iş ortakları teknik duyuru e-postası hazırlansın.
+- Prototipe geçiş öncesi standart laboratuvar kontrol listesi çıkarılsın.`,
   },
   {
-    label: "Kurumsal Müşteri Talebi",
-    text: `Müşteri (Anadolu Perakende) talebi:
-1. Kargo takip durumlarının kendi ERP sistemlerine anlık düşmesi için webhook API entegrasyon spesifikasyonu istiyorlar (kritik).
-2. Yeni SLA ceza maddeleri için hukuki sözleşme onayı ve tedarikçi toplantısı yapılması gerekiyor.
-3. Müşteri hizmetleri ekibi için iade süreci kısa eğitim notu ve SMS bilgilendirme metni hazırlanmalı.`,
+    label: "Pilot İş Ortağı & Hibe Talebi",
+    text: `Pilot sanayi ortağı (Ege Otomasyon) & TÜBİTAK talebi:
+1. Sensör anomali alarmlarının kendi SCADA sistemlerine anlık düşmesi için webhook API entegrasyon spesifikasyonu istiyorlar (kritik).
+2. Ortak fikri mülkiyet (IP) ve lisans maddeleri için hukuki sözleşme onayı ve üniversite ortak toplantısı yapılması gerekiyor.
+3. Pilot saha mühendisleri için prototip v2 kalibrasyon eğitim notu ve teknik bilgilendirme metni hazırlanmalı.`,
   },
 ];
 

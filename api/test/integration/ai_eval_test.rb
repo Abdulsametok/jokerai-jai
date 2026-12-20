@@ -43,8 +43,8 @@ class AiEvalTest < ActionDispatch::IntegrationTest
 
     # 2. Routine checklist -> repeatable (0 tokens)
     post "/api/ai/simulate", params: {
-      title: "Haftalık vardiya kontrol listesi",
-      description: "Depo açılış kontrolleri",
+      title: "Laboratuvar açılış kontrol listesi",
+      description: "Sensör kalibrasyon kontrolleri",
       agent_kind: "checklist"
     }, as: :json, headers: json_headers
     assert_response :success

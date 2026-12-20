@@ -16,11 +16,11 @@ module ApiTestHelpers
   end
 
   def user(key)
-    User.find_by!(email: "#{key}@northwind.test")
+    User.find_by!(email: "#{key}@novalab.test")
   end
 
   def sign_in(key)
-    post "/api/session", params: { email: "#{key}@northwind.test", password: DemoSeed::PASSWORD }, as: :json,
+    post "/api/session", params: { email: "#{key}@novalab.test", password: DemoSeed::PASSWORD }, as: :json,
       headers: { "Origin" => ORIGIN }
     assert_response :created
   end

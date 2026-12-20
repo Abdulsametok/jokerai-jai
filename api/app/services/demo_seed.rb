@@ -1,22 +1,22 @@
-# Fully synthetic demo data for the fictional "Northwind Lojistik" company.
+# Fully synthetic demo data for the fictional "NovaLab Ar-Ge" R&D center.
 # run! is idempotent (find_or_create_by!), reset! wipes app tables first.
 class DemoSeed
   PASSWORD = "jokerai2026".freeze
   APP_TABLES = %w[
     webhook_deliveries project_webhooks
     notifications activities comments artifacts agent_runs goals tasks sections
-    project_memberships projects sessions users teams job_checks
+    project_memberships projects agents sessions users teams job_checks
   ].freeze
 
-  TEAMS = [ "Operasyon", "Planlama", "Müşteri Deneyimi", "BT Entegrasyon" ].freeze
+  TEAMS = [ "Ar-Ge Yönetimi", "Yapay Zeka & Veri", "Sistem & Donanım", "Ürün & Patent" ].freeze
 
   USERS = [
-    { key: :deniz, name: "Deniz Arslan", email: "deniz@northwind.test", title: "Operasyon Müdürü", team: "Operasyon", skills: %w[yönetim bütçe onay] },
-    { key: :ece, name: "Ece Yıldız", email: "ece@northwind.test", title: "Vardiya Planlama Uzmanı", team: "Planlama", skills: %w[vardiya kapasite planlama] },
-    { key: :mert, name: "Mert Kaya", email: "mert@northwind.test", title: "Veri Analisti", team: "Planlama", skills: %w[analiz tahmin raporlama] },
-    { key: :selin, name: "Selin Demir", email: "selin@northwind.test", title: "Kurumsal İletişim Uzmanı", team: "Müşteri Deneyimi", skills: %w[içerik duyuru eğitim] },
-    { key: :burak, name: "Burak Şahin", email: "burak@northwind.test", title: "Entegrasyon Mühendisi", team: "BT Entegrasyon", skills: %w[api entegrasyon veri] },
-    { key: :zeynep, name: "Zeynep Aydın", email: "zeynep@northwind.test", title: "Müşteri Deneyimi Lideri", team: "Müşteri Deneyimi", skills: %w[sla müşteri süreç] }
+    { key: :deniz, name: "Deniz Arslan", email: "deniz@novalab.test", title: "Ar-Ge Direktörü", team: "Ar-Ge Yönetimi", skills: %w[yönetim bütçe onay patent] },
+    { key: :ece, name: "Ece Yıldız", email: "ece@novalab.test", title: "Deney & Test Planlama Mühendisi", team: "Sistem & Donanım", skills: %w[deney test validasyon planlama] },
+    { key: :mert, name: "Mert Kaya", email: "mert@novalab.test", title: "Kıdemli Yapay Zeka Araştırmacısı", team: "Yapay Zeka & Veri", skills: %w[analiz model benchmark raporlama] },
+    { key: :selin, name: "Selin Demir", email: "selin@novalab.test", title: "Teknik Dokümantasyon & Hibe Uzmanı", team: "Ürün & Patent", skills: %w[içerik yayın hibe dokümantasyon] },
+    { key: :burak, name: "Burak Şahin", email: "burak@novalab.test", title: "Gömülü Sistem & API Mimarı", team: "Sistem & Donanım", skills: %w[api entegrasyon gömülü telemetri] },
+    { key: :zeynep, name: "Zeynep Aydın", email: "zeynep@novalab.test", title: "Ürün & Patent Lideri", team: "Ürün & Patent", skills: %w[patent literatür regülasyon süreç] }
   ].freeze
 
   def self.run!
@@ -31,9 +31,9 @@ class DemoSeed
   def run!
     ActiveRecord::Base.transaction do
       create_users
-      seed_peak_season
-      seed_last_mile
-      seed_wms_integration
+      seed_edge_ai_prototype
+      seed_model_accuracy_research
+      seed_telemetry_api_integration
     end
     { users: User.count, projects: Project.count, tasks: Task.count }
   end
@@ -98,35 +98,35 @@ class DemoSeed
     end
   end
 
-  def seed_peak_season
-    p = project("Q4 Yoğun Sezon Hazırlığı - İstanbul Aktarma Merkezi",
+  def seed_edge_ai_prototype
+    p = project("Edge AI Sensör Prototipi v2 - Ar-Ge Fazı",
       owner: u(:deniz), color: "#65a30d", due_in: 21,
-      description: "Kasım-Aralık yoğun sezonu için kapasite, vardiya, geçici personel ve müşteri iletişimi hazırlığı.",
+      description: "Endüstriyel kestirimci bakım için düşük güç tüketimli uç yapay zeka (Edge AI) sensör prototipinin model kuantizasyonu, laboratuvar doğrulaması ve hibe dokümantasyonu.",
       members: { ece: "member", mert: "member", selin: "member", burak: "admin", zeynep: "member" })
 
-    t1 = task(p, "done", "Geçen yılın yoğun sezon hacim verisini çıkar", assignee: :mert, due_in: -5, priority: "high", completed: true,
-      description: "Kasım-Aralık günlük paket hacmi, saatlik pikler ve hat bazlı dağılım.")
-    t2 = task(p, "doing", "Günlük hacim tahmini (+%18 büyüme senaryosu)", assignee: :mert, due_in: 0, priority: "urgent",
-      description: "Geçen yıl verisi + bu yılın büyüme oranı ile gün/saat bazlı tahmin.")
-    t3 = task(p, "todo", "Vardiya planı taslağı (3 vardiya, 7/24)", assignee: :ece, due_in: 2, priority: "high",
-      description: "Tahmine göre vardiya başına gereken ayrıştırma personeli ve hat sorumlusu.")
-    t4 = task(p, "todo", "Geçici personel ihtiyacını ajansa ilet", assignee: :deniz, due_in: -1, priority: "high")
-    t5 = task(p, "review", "Müşterilere yoğun sezon teslim süresi duyurusu", assignee: :selin, due_in: 4, priority: "medium",
-      description: "Kurumsal müşterilere gönderilecek e-posta: kesim saatleri ve olası gecikmeler.")
-    t6 = task(p, "todo", "El terminali ve tarayıcı envanter kontrolü", assignee: :burak, due_in: 6, priority: "medium")
-    task(p, "todo", "Yoğun sezon risk ve aksiyon listesi", assignee: :deniz, due_in: 8, priority: "low")
+    t1 = task(p, "done", "Literatür taraması ve mevcut model benchmark verisini çıkar", assignee: :mert, due_in: -5, priority: "high", completed: true,
+      description: "Uç cihazlarda çalışan anomali tespiti modelleri için çıkarım gecikmesi (ms), RAM kullanımı ve F1-skor karşılaştırması.")
+    t2 = task(p, "doing", "INT8 kuantizasyon doğruluk ve gecikme analizi (-%35 gecikme hedefi)", assignee: :mert, due_in: 0, priority: "urgent",
+      description: "FP16 temel model ile INT8 kuantize modelin sensör veri seti üzerindeki doğruluk kaybı ve güç tüketimi karşılaştırması.")
+    t3 = task(p, "todo", "Laboratuvar 72 saat stres ve termal test planı taslağı", assignee: :ece, due_in: 2, priority: "high",
+      description: "Analiz sonuçlarına göre sıcaklık/titreşim profili, test senaryoları ve kabul eşikleri.")
+    t4 = task(p, "todo", "TÜBİTAK 1501 ara dönem harcama kalemlerini onayla", assignee: :deniz, due_in: -1, priority: "high")
+    t5 = task(p, "review", "Pilot sanayi iş ortaklarına Prototip v2 teknik özet duyurusu", assignee: :selin, due_in: 4, priority: "medium",
+      description: "Pilot tesis mühendislerine gönderilecek teknik bülten: yeni sensör örnekleme frekansı ve kurulum gereksinimleri.")
+    t6 = task(p, "todo", "Test laboratuvarı osiloskop ve sensör kalibrasyon envanter kontrolü", assignee: :burak, due_in: 6, priority: "medium")
+    task(p, "todo", "Prototip v2 teknik risk ve patent ön araştırma (FTO) aksiyon listesi", assignee: :deniz, due_in: 8, priority: "low")
 
     t2.update!(depends_on: t1) unless t2.depends_on_id
     t3.update!(depends_on: t2) unless t3.depends_on_id
 
-    task(p, "todo", "Saatlik pik tablosu", assignee: :mert, parent: t2, completed: true)
-    task(p, "todo", "Hat bazlı dağılım", assignee: :mert, parent: t2)
-    task(p, "todo", "Gece vardiyası ekip lideri ataması", assignee: :ece, parent: t3)
-    task(p, "todo", "Mola ve devir-teslim saatleri", assignee: :ece, parent: t3)
+    task(p, "todo", "Gecikme (ms) ve güç tüketimi benchmark tablosu", assignee: :mert, parent: t2, completed: true)
+    task(p, "todo", "Anomali sınıflarına göre F1-skor dağılımı", assignee: :mert, parent: t2)
+    task(p, "todo", "Termal oda test sorumlusu ataması", assignee: :ece, parent: t3)
+    task(p, "todo", "Ölçüm periyotları ve telemetri log kayıt protokolü", assignee: :ece, parent: t3)
 
-    comment(t2, :deniz, "@Mert Kaya tahmini perşembeye kadar paylaşabilir misin? Vardiya planı buna bağlı.")
-    comment(t2, :mert, "Saatlik pik tablosu hazır, hat bazlı dağılımı bugün bitiriyorum.")
-    comment(t5, :zeynep, "Kesim saatini 17:00 olarak yazalım, geçen yıl 18:00 çok sıkışık oldu.")
+    comment(t2, :deniz, "@Mert Kaya INT8 benchmark sonuçlarını perşembeye kadar paylaşabilir misin? Laboratuvar test planı buna bağlı.")
+    comment(t2, :mert, "Gecikme ve güç tablosu hazır, anomali sınıflarına göre F1 dağılımını bugün bitiriyorum.")
+    comment(t5, :zeynep, "Örnekleme frekansını 2 kHz olarak vurgulayalım, pilot tesislerden en çok gelen soru buydu.")
 
     log(p, t1, :mert, "task_completed", { title: t1.title })
     log(p, t2, :deniz, "task_assigned", { assignee: "Mert Kaya" })
@@ -143,28 +143,28 @@ class DemoSeed
     [ t3, t4, t6 ]
   end
 
-  def seed_last_mile
-    p = project("Son Mil Teslimat SLA İyileştirme",
+  def seed_model_accuracy_research
+    p = project("Anomali Tahminleme Modeli Doğruluk İyileştirme",
       owner: u(:zeynep), color: "#0d9488", due_in: 35,
-      description: "Ankara bölgesinde son mil teslimat başarı oranını %92'den %96'ya çıkarmak.",
+      description: "Üretim hattı titreşim verilerinde yanlış pozitif (false-positive) alarm oranını %8'den %3'ün altına indirmek.",
       members: { deniz: "admin", mert: "member", selin: "member" })
 
-    task(p, "done", "Başarısız teslimat nedenlerini sınıflandır", assignee: :mert, due_in: -7, completed: true, priority: "high")
-    task(p, "doing", "Adreste bulunamama için SMS ön bilgilendirme pilotu", assignee: :zeynep, due_in: 3, priority: "high")
-    task(p, "todo", "Kurye rota yoğunluk analizi", assignee: :mert, due_in: 5)
-    task(p, "todo", "Teslimat noktası (pickup) anlaşmaları listesi", assignee: :deniz, due_in: 1, priority: "medium")
-    task(p, "review", "Müşteri memnuniyet anketi soruları", assignee: :selin, due_in: 2)
+    task(p, "done", "Yanlış pozitif alarm üreten sinyal desenlerini sınıflandır", assignee: :mert, due_in: -7, completed: true, priority: "high")
+    task(p, "doing", "Aktif öğrenme (active learning) veri etiketleme pilotu", assignee: :zeynep, due_in: 3, priority: "high")
+    task(p, "todo", "Özellik mühendisliği ve veri kayması (data drift) analizi", assignee: :mert, due_in: 5)
+    task(p, "todo", "Üniversite ortak veri seti paylaşım protokolleri listesi", assignee: :deniz, due_in: 1, priority: "medium")
+    task(p, "review", "Pilot saha mühendisleri teknik geri bildirim anketi soruları", assignee: :selin, due_in: 2)
   end
 
-  def seed_wms_integration
-    p = project("Depo Yönetim Sistemi API Entegrasyonu",
+  def seed_telemetry_api_integration
+    p = project("Sensör Telemetri & Deney Platformu API Entegrasyonu",
       owner: u(:burak), color: "#2563eb", due_in: 28,
-      description: "Yeni depo yönetim sisteminin sipariş ve stok uç noktalarının mevcut taşıma sistemine bağlanması.",
+      description: "Gömülü Edge AI sensörlerinden gelen zaman serisi telemetri ve deney loglarının merkezi Ar-Ge veri platformuna bağlanması.",
       members: { deniz: "admin", mert: "member" })
 
-    task(p, "done", "Uç nokta envanteri ve yetkilendirme yöntemi", assignee: :burak, due_in: -3, completed: true)
-    task(p, "doing", "Sipariş durumu webhook alıcısı", assignee: :burak, due_in: 4, priority: "high")
-    task(p, "todo", "Stok senkronizasyonu hata senaryoları", assignee: :burak, due_in: 9)
-    task(p, "todo", "Entegrasyon için operasyon onayı", assignee: :deniz, due_in: 0, priority: "urgent")
+    task(p, "done", "Telemetri uç nokta envanteri ve mTLS yetkilendirme yöntemi", assignee: :burak, due_in: -3, completed: true)
+    task(p, "doing", "Gerçek zamanlı deney akışı webhook alıcısı", assignee: :burak, due_in: 4, priority: "high")
+    task(p, "todo", "Zaman serisi veri senkronizasyonu hata senaryoları", assignee: :burak, due_in: 9)
+    task(p, "todo", "Deney platformu geçişi için Ar-Ge güvenlik onayı", assignee: :deniz, due_in: 0, priority: "urgent")
   end
 end

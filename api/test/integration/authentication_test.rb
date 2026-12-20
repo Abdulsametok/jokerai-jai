@@ -4,7 +4,7 @@ class AuthenticationTest < ActionDispatch::IntegrationTest
   setup { seed_demo }
 
   test "wrong password is rejected" do
-    post "/api/session", params: { email: "deniz@northwind.test", password: "yanlis-parola" }, as: :json
+    post "/api/session", params: { email: "deniz@novalab.test", password: "yanlis-parola" }, as: :json
     assert_response :unauthorized
     assert_nil cookies[:jokerai_session].presence
   end

@@ -33,8 +33,8 @@ module Llm
           plan_task("t1", "Mevcut durum analizi", "Hedefle ilgili mevcut veriyi özetle.", pick.(1), 2, "high", nil, true, "analysis"),
           plan_task("t2", "Uygulama planı taslağı", "Analize göre adım adım plan.", pick.(2), 4, "high", "t1", true, "draft"),
           plan_task("t3", "Paydaş duyurusu", "Ekibe ve müşterilere duyuru metni.", pick.(3), 5, "medium", "t2", true, "content"),
-          plan_task("t4", "Saha hazırlığı ve ekip ataması", "Fiziksel hazırlık ve kişi atamaları.", pick.(0), 6, "medium", "t2", false, nil),
-          plan_task("t5", "Kontrol listesi", "Canlıya geçiş öncesi kontrol listesi.", pick.(4), 7, "low", "t4", true, "checklist")
+          plan_task("t4", "Laboratuvar hazırlığı ve ekip ataması", "Donanım test düzeneği hazırlığı ve araştırmacı atamaları.", pick.(0), 6, "medium", "t2", false, nil),
+          plan_task("t5", "Kontrol listesi", "Prototip doğrulama öncesi kontrol listesi.", pick.(4), 7, "low", "t4", true, "checklist")
         ],
         "risks" => [ "Veri eksikliği", "Kapasite yetersizliği" ]
       }
@@ -144,35 +144,35 @@ module Llm
       return items if items.size >= 2
 
       [
-        "Mevcut talep ve veri kapsamı analizi",
-        "Uygulama planı ve iş takvimi taslağı",
-        "Saha hazırlığı ve yönetici onayı",
-        "Paydaş bilgilendirme duyurusu"
+        "Literatür ve benchmark veri kapsamı analizi",
+        "Prototip uygulama planı ve deney takvimi taslağı",
+        "Laboratuvar hazırlığı ve Ar-Ge direktörü onayı",
+        "Pilot iş ortaklarına teknik bilgilendirme duyurusu"
       ]
     end
 
     def classify_executor(line)
-      if line.match?(/saha|fiziksel|kurulum|imza|sözleşme|bütçe\s+onay|satın\s+alma|pazarlık|toplantı|görüşme|tedarikçi\s+onay|hukuki/i)
-        [ false, nil, "Fiziksel saha aksiyonu, pazarlık veya nihai karar/onay insan sorumluluğu gerektirir." ]
-      elsif line.match?(/api|webhook|entegrasyon|uç\s+nokta|json|migrasyon/i)
-        [ true, "integration", "Teknik entegrasyon spesifikasyonu ajan tarafından taslak olarak üretilebilir." ]
+      if line.match?(/laboratuvar|fiziksel|montaj|kurulum|kalibrasyon|imza|sözleşme|bütçe\s+onay|satın\s+alma|pazarlık|toplantı|görüşme|patent\s+başvur|hukuki|etik\s+kurul/i)
+        [ false, nil, "Fiziksel laboratuvar/donanım çalışması, patent/pazarlık veya nihai karar/onay insan sorumluluğu gerektirir." ]
+      elsif line.match?(/api|webhook|entegrasyon|telemetri|uç\s+nokta|json|migrasyon/i)
+        [ true, "integration", "Teknik entegrasyon ve telemetri spesifikasyonu ajan tarafından taslak olarak üretilebilir." ]
       elsif line.match?(/kontrol\s+listesi|checklist|doğrulama\s+listesi/i)
-        [ true, "checklist", "Standart kontrol listesi ajan tarafından sıfır token tekrarlanabilir motorla hazırlanabilir." ]
-      elsif line.match?(/duyuru|e-posta|mail|sms|bildirim|eğitim\s+notu|müşteri\s+metni/i)
-        [ true, "content", "Paydaş/müşteri iletişim metni ajan tarafından gönderime hazır taslak olarak üretilebilir." ]
-      elsif line.match?(/analiz|tahmin|rapor|metrik|veri|ölçüm|hacim|sla/i)
-        [ true, "analysis", "Veri özeti ve sayısal analiz taslağı ajan tarafından hazırlanabilir." ]
-      elsif line.match?(/plan|taslak|prosedür|akış|takvim|şablon|doküman/i)
-        [ true, "draft", "Uygulanabilir plan/prosedür taslağı ajan tarafından çıkarılabilir." ]
+        [ true, "checklist", "Standart doğrulama kontrol listesi ajan tarafından sıfır token tekrarlanabilir motorla hazırlanabilir." ]
+      elsif line.match?(/duyuru|e-posta|mail|bülten|bildirim|eğitim\s+notu|yayın\s+özeti/i)
+        [ true, "content", "Teknik bülten veya paydaş iletişim metni ajan tarafından gönderime hazır taslak olarak üretilebilir." ]
+      elsif line.match?(/analiz|benchmark|tahmin|rapor|metrik|veri|ölçüm|kuantizasyon|drift|f1/i)
+        [ true, "analysis", "Deney/veri özeti ve sayısal benchmark analizi taslağı ajan tarafından hazırlanabilir." ]
+      elsif line.match?(/plan|taslak|prosedür|akış|takvim|şablon|doküman|protokol/i)
+        [ true, "draft", "Uygulanabilir deney/uygulama planı taslağı ajan tarafından çıkarılabilir." ]
       else
-        [ false, nil, "Doğrudan insan koordinasyonu ve karar alma gerektirdiği için İnsan görevi olarak etiketlendi." ]
+        [ false, nil, "Doğrudan insan koordinasyonu ve Ar-Ge karar alma süreci gerektirdiği için İnsan görevi olarak etiketlendi." ]
       end
     end
 
     def estimate_effort(line, agent_kind)
       return [ "S", 1.5 ] if agent_kind == "checklist"
-      return [ "L", 8.0 ] if line.match?(/entegrasyon|mimari|migrasyon|saha|kurulum|sözleşme/i)
-      return [ "M", 4.0 ] if line.match?(/analiz|plan|tahmin|rapor|vardiya/i)
+      return [ "L", 8.0 ] if line.match?(/entegrasyon|mimari|migrasyon|laboratuvar|kurulum|sözleşme|prototip/i)
+      return [ "M", 4.0 ] if line.match?(/analiz|plan|benchmark|rapor|deney|kuantizasyon/i)
 
       [ "S", 2.0 ]
     end

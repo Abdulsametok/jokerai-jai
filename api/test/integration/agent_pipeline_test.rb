@@ -13,7 +13,7 @@ class AgentPipelineTest < ActionDispatch::IntegrationTest
 
   def plan_and_accept_goal
     perform_enqueued_jobs do
-      post "/api/goals", params: { goal: { title: "Bayram öncesi İzmir aktarma merkezinde kapasite artışı", deadline: 14.days.from_now.to_date } },
+      post "/api/goals", params: { goal: { title: "Edge AI sensör prototipinde INT8 kuantizasyon ile çıkarım gecikmesini %35 azalt", deadline: 14.days.from_now.to_date } },
         as: :json, headers: json_headers
     end
     assert_response :accepted
@@ -69,7 +69,7 @@ class AgentPipelineTest < ActionDispatch::IntegrationTest
     sign_in :deniz
     project = plan_and_accept_goal
     draft = project.tasks.find_by!(title: "Uygulama planı taslağı")
-    human = project.tasks.find_by!(title: "Saha hazırlığı ve ekip ataması")
+    human = project.tasks.find_by!(title: "Laboratuvar hazırlığı ve ekip ataması")
     draft.update!(agent_executable: false, agent_kind: nil)
 
     perform_enqueued_jobs do
@@ -83,7 +83,7 @@ class AgentPipelineTest < ActionDispatch::IntegrationTest
     sign_in :deniz
     project = plan_and_accept_goal
     draft = project.tasks.find_by!(title: "Uygulama planı taslağı")
-    human = project.tasks.find_by!(title: "Saha hazırlığı ve ekip ataması")
+    human = project.tasks.find_by!(title: "Laboratuvar hazırlığı ve ekip ataması")
     draft.update!(agent_executable: false, agent_kind: nil)
     human.update!(assignee: user(:mert))
 
@@ -234,8 +234,8 @@ class AgentPipelineTest < ActionDispatch::IntegrationTest
     # 1. Routine checklist task
     checklist_task = project.tasks.create!(
       section: todo,
-      title: "Haftalık vardiya kontrol listesi",
-      description: "Depo açılış öncesi standart kontroller.",
+      title: "Laboratuvar açılış kontrol listesi",
+      description: "Sensör kalibrasyon öncesi standart kontroller.",
       agent_executable: true,
       agent_kind: "checklist",
       assignee: user(:ece)
@@ -260,8 +260,8 @@ class AgentPipelineTest < ActionDispatch::IntegrationTest
     # 2. Same-project previously approved template match for a non-checklist draft task
     approved_source = project.tasks.create!(
       section: todo,
-      title: "Ankara aktarma operasyon durum bildirimi",
-      description: "Müşteri operasyon duyurusu.",
+      title: "Edge AI sensör prototip durum bildirimi",
+      description: "Pilot iş ortakları teknik duyurusu.",
       agent_executable: true,
       agent_kind: "content",
       agent_state: "approved",
@@ -270,8 +270,8 @@ class AgentPipelineTest < ActionDispatch::IntegrationTest
     approved_source.artifacts.create!(
       version: 1,
       kind: "content",
-      title: "Ankara Aktarma Operasyon Bildirimi",
-      content: "## Onaylı Duyuru\n\nSevkiyat saatleri güncellenmiştir.",
+      title: "Edge AI Sensör Prototip Bildirimi",
+      content: "## Onaylı Duyuru\n\nÖrnekleme frekansı 2 kHz olarak güncellenmiştir.",
       status: "approved",
       reviewed_by: user(:deniz),
       reviewed_at: Time.current
@@ -279,8 +279,8 @@ class AgentPipelineTest < ActionDispatch::IntegrationTest
 
     repeat_task = project.tasks.create!(
       section: todo,
-      title: "Ankara aktarma operasyon durum bildirimi taslağı",
-      description: "Yeni dönem güncellemesi.",
+      title: "Edge AI sensör prototip durum bildirimi taslağı",
+      description: "Yeni sprint güncellemesi.",
       agent_executable: true,
       agent_kind: "content",
       assignee: user(:deniz)
@@ -324,8 +324,8 @@ class AgentPipelineTest < ActionDispatch::IntegrationTest
     todo = project.section_of_kind("todo")
     complex_task = project.tasks.create!(
       section: todo,
-      title: "ERP webhook entegrasyon spesifikasyonu ve mimari risk analizi",
-      description: "Üçüncü parti kargo API entegrasyonu için uç noktalar ve geri dönüş stratejisi.",
+      title: "Telemetri webhook entegrasyon spesifikasyonu ve mimari risk analizi",
+      description: "Gömülü Edge AI sensör API entegrasyonu için uç noktalar ve geri dönüş stratejisi.",
       agent_executable: true,
       agent_kind: "integration",
       assignee: user(:mert)
@@ -358,8 +358,8 @@ class AgentPipelineTest < ActionDispatch::IntegrationTest
 
     handoff_task = project.tasks.create!(
       section: todo,
-      title: "Yeni tedarikçi için sözleşme imzala ve kesin bütçe onayı ver",
-      description: "Yıllık 2M TL bütçe onayı ve hukuki onay süreci.",
+      title: "Üniversite Ar-Ge ortaklığı için sözleşme imzala ve kesin bütçe onayı ver",
+      description: "Yıllık 2M TL GPU sunucu bütçe onayı ve hukuki onay süreci.",
       agent_executable: true,
       agent_kind: "draft",
       assignee: user(:deniz)

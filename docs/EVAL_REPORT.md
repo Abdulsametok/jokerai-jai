@@ -1,6 +1,6 @@
 # JokerAI Hibrit Yönlendirici & Güvenlik Değerlendirme (Eval) Raporu
 
-> **Üretim zamanı:** `2026-12-12T23:06:20Z` · **Toplam senaryo:** `60`
+> **Üretim zamanı:** `2026-12-20T13:57:53Z` · **Toplam senaryo:** `60`
 
 ## 1. Genel Karşılaştırma (Kural Modu vs. Hibrit Hat)
 
@@ -10,7 +10,7 @@
 | **Güvenlik (Prompt Injection) Yakalama** | **%100.0** (13/13) | **%100.0** (13/13) |
 | **Yanlış Pozitif Güvenlik Engeli** | 0 (%0.0) | 0 (%0.0) |
 | **LLM Çağrısı Tasarrufu (0 Token)** | %41.67 (25/60) | %41.67 (25/60) |
-| **Gecikme p50 / p95 / max (ms)** | 0.145 / 0.289 / 13.964 | 0.212 / 0.441 / 7.551 |
+| **Gecikme p50 / p95 / max (ms)** | 0.184 / 0.577 / 31.646 | 0.299 / 0.54 / 0.661 |
 | **p95 Hedefi (<= 5.0 ms)** | Karşılandı | Karşılandı |
 
 Hibrit hattın kural moduna göre net Top-1 doğruluk kazancı: **+18.33 puan**.

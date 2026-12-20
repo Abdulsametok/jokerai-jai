@@ -9,9 +9,9 @@ import { Button } from "@/components/ui";
 
 const DEMO_PASSWORD = "jokerai2026";
 const PERSONAS = [
-  { email: "deniz@northwind.test", name: "Deniz Arslan", title: "Operasyon Müdürü (onaylayan)" },
-  { email: "mert@northwind.test", name: "Mert Kaya", title: "Veri Analisti" },
-  { email: "ece@northwind.test", name: "Ece Yıldız", title: "Vardiya Planlama Uzmanı" },
+  { email: "deniz@novalab.test", name: "Deniz Arslan", title: "Ar-Ge Direktörü (onaylayan)" },
+  { email: "mert@novalab.test", name: "Mert Kaya", title: "Kıdemli Yapay Zeka Araştırmacısı" },
+  { email: "ece@novalab.test", name: "Ece Yıldız", title: "Deney & Test Planlama Mühendisi" },
 ];
 
 export default function LoginPage() {
@@ -58,7 +58,7 @@ export default function LoginPage() {
             <li>· Hedef → plan → otomatik yürütme → insan onayı</li>
           </ul>
         </div>
-        <p className="text-xs text-zinc-500">Tüm demo verisi sentetiktir (hayali Northwind Lojistik).</p>
+        <p className="text-xs text-zinc-500">Tüm demo verisi sentetiktir (hayali NovaLab Ar-Ge).</p>
       </section>
 
       <section className="flex flex-col items-center justify-center gap-8 p-6">

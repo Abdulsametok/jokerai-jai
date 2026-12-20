@@ -11,9 +11,9 @@ import type { Goal } from "@/lib/types";
 import { AgentAvatar, Button } from "@/components/ui";
 
 const EXAMPLES = [
-  "Yılbaşı yoğunluğu için Ankara aktarma merkezinde gece vardiyası kapasitesini %30 artır",
-  "Kurumsal müşterilere yeni iade sürecini duyuran bir lansman hazırla",
-  "Son mil teslimatlarda müşteri şikayetlerini çeyrek sonuna kadar %20 azalt",
+  "Edge AI anomali tespit modelinde INT8 kuantizasyon ile çıkarım gecikmesini %35 azalt",
+  "TÜBİTAK 1501 Ar-Ge projesi için 6 aylık teknik ilerleme ve prototip doğrulama paketi hazırla",
+  "Sensör telemetri platformunda yanlış pozitif (false-positive) alarm oranını çeyrek sonuna kadar %25 düşür",
 ];
 
 const STATUS_LABEL: Record<Goal["status"], string> = {
@@ -73,7 +73,7 @@ export function NewGoalScreen() {
           <textarea
             id="goal-title"
             className="textarea min-h-24"
-            placeholder="Örn. Q1'de İzmir deposunda sipariş hazırlama süresini %25 kısalt"
+            placeholder="Örn. Q2'de Edge AI sensör prototipinde çıkarım gecikmesini %30 azalt"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             maxLength={500}

@@ -22,14 +22,14 @@ class HybridExecutionRouter
   )
 
   ROUTINE_PATTERNS = [
-    /\bhaftalık\s+(?:durum|operasyon|ilerleme)?\s*(?:özet|rapor)/i,
-    /\bgünlük\s+(?:durum|operasyon|vardiya)\s*(?:özet|rapor|devir|teslim)/i,
+    /\bhaftalık\s+(?:durum|ar-?ge|sprint|deney|operasyon|ilerleme)?\s*(?:özet|rapor)/i,
+    /\bgünlük\s+(?:durum|deney|laboratuvar|sprint|operasyon)\s*(?:özet|rapor|devir|teslim|log)/i,
     /\bstandart\s+(?:şablon|kontrol\s+listesi|prosedür|rapor|doküman)/i,
     /\bkontrol\s+listesi\b/i,
     /\bchecklist\b/i,
     /\btoplantı\s+(?:notu|tutanağı)\s+şablonu\b/i,
-    /\bvardiya\s+(?:teslim|devir)\s*(?:formu|listesi|şablonu)?\b/i,
-    /\bcanlıya\s+geçiş\s+kontrol\b/i
+    /\b(?:deney|laboratuvar|test)\s+(?:teslim|devir)\s*(?:formu|listesi|şablonu)?\b/i,
+    /\b(?:canlıya|prototipe|üretime)\s+geçiş\s+kontrol\b/i
   ].freeze
 
   COMPLEX_PATTERNS = [

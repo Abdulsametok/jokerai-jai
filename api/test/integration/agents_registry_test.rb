@@ -125,8 +125,8 @@ class AgentsRegistryTest < ActionDispatch::IntegrationTest
 
     task = project.tasks.create!(
       section: todo,
-      title: "Webhook API entegrasyon tasarımı",
-      description: "Yeni kargo sağlayıcı için backend uç noktaları.",
+      title: "Telemetri Webhook API entegrasyon tasarımı",
+      description: "Yeni Edge AI sensör modülü için backend uç noktaları.",
       agent_executable: true,
       agent_kind: "integration",
       assigned_agent: primary,

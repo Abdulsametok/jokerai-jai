@@ -50,7 +50,7 @@ class ProductivityModulesTest < ActionDispatch::IntegrationTest
     # Create Slack webhook
     post "/api/projects/#{project.id}/webhooks", params: {
       webhook: {
-        name: "#operasyon-onay",
+        name: "#arge-onay",
         provider: "slack",
         url: "https://hooks.slack.com/services/T000/B000/DEMO",
         events: %w[approval_requested agent_blocked human_handoff],
@@ -69,7 +69,7 @@ class ProductivityModulesTest < ActionDispatch::IntegrationTest
 
     # Trigger repeatable task -> approval_requested webhook
     routine = project.tasks.create!(
-      section: todo, title: "Haftalık vardiya kontrol listesi",
+      section: todo, title: "Laboratuvar açılış kontrol listesi",
       agent_executable: true, agent_kind: "checklist", assignee: user(:ece)
     )
     perform_enqueued_jobs do
@@ -123,10 +123,10 @@ class ProductivityModulesTest < ActionDispatch::IntegrationTest
 
     # 2. Messy meeting notes produce mixed Agent & Human cards with effort and dependencies
     notes = <<~NOTES
-      - Acil: İzmir aktarma gecikmeleri için mevcut veri analizi ve kök neden raporu çıkarılsın.
-      - Depo saha kurulumu ve tedarikçi sözleşme onayı için toplantı yapılsın.
-      - Kurumsal müşterilere yeni kesim saati duyuru e-postası hazırlansın.
-      - Canlıya geçiş öncesi standart kontrol listesi oluşturulsun.
+      - Acil: Edge AI INT8 model gecikmeleri için mevcut benchmark analizi ve kök neden raporu çıkarılsın.
+      - Laboratuvar sensör kurulumu ve üniversite patent sözleşme onayı için toplantı yapılsın.
+      - Pilot iş ortaklarına yeni 2 kHz örnekleme frekansı teknik duyuru e-postası hazırlansın.
+      - Prototipe geçiş öncesi standart kontrol listesi oluşturulsun.
     NOTES
 
     post "/api/projects/#{project.id}/breakdown/preview", params: { source_text: notes }, as: :json, headers: json_headers

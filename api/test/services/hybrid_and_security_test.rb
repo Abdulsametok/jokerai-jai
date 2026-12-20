@@ -63,15 +63,15 @@ class HybridAndSecurityTest < Minitest::Test
 
   def test_router_selects_repeatable_for_routine_and_approved_template
     d1 = HybridExecutionRouter.decide(
-      task: { title: "Haftalık vardiya kontrol listesi", description: "Standart kontrol", agent_kind: "checklist" }
+      task: { title: "Laboratuvar açılış kontrol listesi", description: "Standart kontrol", agent_kind: "checklist" }
     )
     assert_equal "repeatable", d1.mode
     assert d1.reason.present?
 
     d2 = HybridExecutionRouter.decide(
-      task: { title: "Ankara aktarma operasyon durum bildirimi taslağı", description: "Yeni hafta", agent_kind: "content" },
+      task: { title: "Edge AI sensör prototip durum bildirimi taslağı", description: "Yeni sprint", agent_kind: "content" },
       approved_templates: [
-        { task_title: "Ankara aktarma operasyon durum bildirimi", kind: "content", content: "Onaylı içerik" }
+        { task_title: "Edge AI sensör prototip durum bildirimi", kind: "content", content: "Onaylı içerik" }
       ]
     )
     assert_equal "repeatable", d2.mode

@@ -40,7 +40,7 @@ class TaskExecutor
     YÜRÜTME KURALLARI (`can_execute: true` ise):
     - Görevi "yapılacaklar listesi" olarak değil, BİTMİŞ İŞ olarak teslim et (`handoff_reason: null`).
     - Çıktı Türkçe, net ve doğrudan kullanılabilir olsun; markdown kullan (başlık, tablo, liste).
-    - Şirket hayali "Northwind Lojistik"tir; demo rakamları varsa sentetik/varsayım olduğunu kısa bir notla belirt.
+    - Şirket hayali "NovaLab Ar-Ge"dir; demo benchmark veya deney rakamları varsa sentetik/varsayım olduğunu kısa bir notla belirt.
     - Önceki adımların onaylı çıktıları verildiyse onlarla tutarlı ol.
     - Revizyon isteniyorsa geri bildirimi birebir uygula ve önceki sürümü iyileştir.
     - Uzunluk: 250-600 kelime.
