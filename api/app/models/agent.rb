@@ -106,6 +106,8 @@ class Agent < ApplicationRecord
 
   def has_api_key?
     api_key_encrypted.present?
+  rescue ActiveRecord::Encryption::Errors::Decryption
+    false
   end
 
   # Never expose plaintext API keys in API responses or logs.
@@ -115,6 +117,8 @@ class Agent < ApplicationRecord
     return "••••••••" if key.length < 10
 
     "#{key[0, 3]}••••#{key[-4, 4]}"
+  rescue ActiveRecord::Encryption::Errors::Decryption
+    "••••••••"
   end
 
   def api_key=(value)
@@ -180,7 +184,8 @@ class Agent < ApplicationRecord
     if slug.blank?
       candidate = base
       counter = 2
-      while self.class.where.not(id: id).exists?(slug: candidate)
+      scope = persisted? ? self.class.where.not(id: id) : self.class
+      while scope.exists?(slug: candidate)
         candidate = "#{base}-#{counter}"
         counter += 1
       end

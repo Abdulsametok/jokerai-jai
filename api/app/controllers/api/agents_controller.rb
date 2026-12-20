@@ -1,3 +1,6 @@
+require "securerandom"
+require "digest"
+
 module Api
   class AgentsController < ApplicationController
     def index
@@ -24,14 +27,36 @@ module Api
       agent_type = attrs[:agent_type].presence || "external_worker"
       initial_status = agent_type == "internal_llm" ? "pending_test" : "offline"
 
-      agent = Agent.new(attrs.merge(agent_type: agent_type, status: initial_status))
+      raw_token = "#{Agent::TOKEN_PREFIX}#{SecureRandom.hex(24)}"
+      token_digest = Digest::SHA256.hexdigest(raw_token)
+
+      agent = Agent.new(
+        attrs.merge(
+          agent_type: agent_type,
+          status: initial_status,
+          specialties: attrs[:specialties] || [],
+          api_token_digest: token_digest
+        )
+      )
       agent.save!
 
       payload = { agent: ApiJson.agent(agent) }
       # Return raw Bearer token ONCE at creation time for external workers.
-      payload[:api_token] = agent.raw_api_token if agent.external_worker? && agent.raw_api_token.present?
+      payload[:api_token] = raw_token if agent.external_worker?
 
       render json: payload, status: :created
+    rescue ActiveRecord::RecordInvalid => e
+      render json: {
+        error: e.record.errors.full_messages.to_sentence,
+        errors: e.record.errors.to_hash
+      }, status: :unprocessable_entity
+    rescue ActionController::ParameterMissing => e
+      render json: { error: e.message }, status: :bad_request
+    rescue StandardError => e
+      safe_msg = e.message.to_s
+      safe_msg = safe_msg.gsub(raw_token, "[REDACTED]") if defined?(raw_token) && raw_token.present?
+      Rails.logger.error("[Api::AgentsController#create] #{e.class}: #{safe_msg}\n#{Array(e.backtrace).first(12).join("\n")}")
+      render json: { error: "#{e.class}: #{safe_msg}" }, status: :internal_server_error
     end
 
     def update
@@ -83,7 +108,6 @@ module Api
 
     def agent_params
       source = params[:agent].is_a?(ActionController::Parameters) ? params.require(:agent) : params
-      specs_rule = source[:specialties].is_a?(Array) ? { specialties: [] } : :specialties
       permitted = source.permit(
         :name,
         :slug,
@@ -95,9 +119,12 @@ module Api
         :model_name,
         :system_prompt,
         :cost_tier,
-        :status,
-        specs_rule
-      )
+        :status
+      ).to_h.symbolize_keys
+
+      if source.key?(:specialties)
+        permitted[:specialties] = normalize_specialties_param(source[:specialties])
+      end
 
       if permitted.key?(:api_key) && !permitted.key?(:api_key_encrypted)
         permitted[:api_key_encrypted] = permitted.delete(:api_key)
@@ -106,6 +133,20 @@ module Api
       end
 
       permitted
+    end
+
+    def normalize_specialties_param(raw)
+      list =
+        case raw
+        when Array
+          raw
+        when String
+          raw.split(/[,;\n]/)
+        else
+          []
+        end
+
+      list.map { |s| s.to_s.strip.downcase }.reject(&:blank?).uniq.first(20)
     end
   end
 end
