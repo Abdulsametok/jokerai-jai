@@ -54,3 +54,8 @@ build-iPhoneSimulator/
 
 # Used by RuboCop. Remote config files pulled in from inherit_from directive.
 # .rubocop-https?--*
+
+# Ortam dosyaları (gerçek anahtarlar). .env.example repoda kalır.
+.env
+.env.*
+!.env.example
